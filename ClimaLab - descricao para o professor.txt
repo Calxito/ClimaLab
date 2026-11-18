@@ -1,0 +1,19 @@
+ClimaLab
+
+O ClimaLab é uma plataforma de monitoramento de temperatura e umidade relativa do ar criada a partir da estação meteorológica em escala reduzida desenvolvida no nosso projeto de Iniciação Científica, "Construção e Calibração de Evaporímetro Automatizado". O objetivo é levar a informação climática ao produtor em tempo real, de forma barata e acessível. Muitas estações ainda funcionam de forma analógica ou só guardam os dados em um cartão de memória para análise posterior.
+
+A estação usa um Arduino UNO e três sensores DHT22 instalados em alturas diferentes em uma estrutura de PVC. O sistema calcula a média das leituras, grava os dados em um cartão microSD como backup e, por um módulo Wi-Fi, envia as informações para um servidor, que as armazena e disponibiliza no aplicativo.
+
+O foco principal é a agricultura. Temperatura e umidade influenciam diretamente a evaporação, a necessidade de irrigação, o aparecimento de doenças nas plantas e o conforto dos animais. O sistema também pode ser usado em outros ambientes que exigem esse controle, como estufas, viveiros de mudas, galpões de armazenamento de grãos, granjas, laboratórios e salas de servidores.
+
+O aplicativo possui quatro áreas principais:
+
+Início: mostra a temperatura e a umidade médias em tempo real e as leituras de cada sensor por altura (topo, meio e base).
+
+Gráficos: mostra a variação por dia, semana ou mês, com os valores mínimos, médios e máximos, o que ajuda a identificar padrões climáticos na área monitorada.
+
+Alertas: o usuário define limites de temperatura e umidade e recebe uma notificação no celular quando eles são ultrapassados, por exemplo em calor extremo, ar muito seco ou umidade alta que favorece fungos.
+
+Ajustes: o usuário escolhe de quanto em quanto tempo a estação faz as medições, e o Arduino passa a seguir essa configuração automaticamente.
+
+Resumidamente, o ClimaLab transforma uma estação de baixo custo em uma ferramenta de apoio à decisão no campo. Ele une hardware acessível e tecnologia web para monitorar o clima, alertar sobre condições de risco e contribuir para uma agricultura mais precisa e sustentável.
