@@ -1,0 +1,533 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0B2550">
+<title>ClimaLab — Estação Meteorológica</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --navy:#0B2550; --navy2:#16367A; --amarelo:#F8C21C; --amarelo2:#FFD75A;
+    --fundo:#EEF2F9; --card:#FFFFFF; --texto:#0E1B33; --suave:#5B6B86; --linha:#E1E7F1;
+    --quente:#F0802A; --agua:#2B8BE6; --ok:#1E9E57; --perigo:#D9412B;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:'Plus Jakarta Sans',system-ui,sans-serif;background:#0B2550;color:var(--texto);min-height:100vh;display:flex;justify-content:center}
+  .app{width:100%;max-width:440px;min-height:100vh;background:var(--fundo);position:relative;padding-bottom:84px;overflow-x:hidden}
+  /* topo */
+  header{background:var(--navy);color:#fff;padding:18px 20px 46px;border-radius:0 0 28px 28px;position:relative}
+  .marca{display:flex;align-items:center;gap:12px}
+  .logo{width:46px;height:46px;border-radius:14px;background:var(--amarelo);display:grid;place-items:center;color:var(--navy);font-weight:800;font-size:15px}
+  .marca .div{width:1px;height:34px;background:rgba(255,255,255,.35)}
+  .marca h1{font-size:19px;line-height:1.05;font-weight:800}
+  .marca h1 span{color:var(--amarelo);display:block}
+  .status{margin-left:auto;font-size:11px;font-weight:600;padding:5px 10px;border-radius:99px;background:rgba(255,255,255,.12);display:flex;align-items:center;gap:6px}
+  .status i{width:8px;height:8px;border-radius:50%;background:#aaa}
+  .status.on i{background:#3BE07F;box-shadow:0 0 0 3px rgba(59,224,127,.25)}
+  .status.demo i{background:var(--amarelo)}
+  .ola{margin-top:18px}
+  .ola h2{font-size:24px;font-weight:800}
+  .ola p{color:#C7D3EA;font-size:14px;margin-top:2px}
+  main{padding:0 16px;margin-top:-30px;position:relative}
+  .tela{display:none;animation:entra .25s ease}
+  .tela.ativa{display:block}
+  @keyframes entra{from{opacity:0;transform:translateY(6px)}to{opacity:1}}
+  .card{background:var(--card);border-radius:20px;padding:16px;box-shadow:0 4px 16px rgba(11,37,80,.07);margin-bottom:14px}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px}
+  .medida{background:var(--card);border-radius:20px;padding:16px;box-shadow:0 4px 16px rgba(11,37,80,.07)}
+  .medida .ic{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;margin-bottom:10px}
+  .medida.temp .ic{background:#FFF1E4;color:var(--quente)}
+  .medida.umid .ic{background:#E6F2FD;color:var(--agua)}
+  .medida small{color:var(--suave);font-size:12px;font-weight:600}
+  .medida .valor{font-size:34px;font-weight:800;letter-spacing:-1px;line-height:1.1}
+  .medida .valor sup{font-size:15px;font-weight:700;margin-left:2px}
+  .medida .sub{font-size:11.5px;color:var(--suave);margin-top:4px}
+  .titulo{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+  .titulo h3{font-size:15.5px;font-weight:800;color:var(--navy)}
+  .titulo a,.link{color:var(--navy2);font-size:13px;font-weight:700;cursor:pointer;text-decoration:none}
+  .info{display:flex;gap:10px;align-items:center;font-size:13px;color:var(--suave)}
+  .linha-info{display:flex;justify-content:space-between;padding:10px 0;border-top:1px solid var(--linha);font-size:13.5px}
+  .linha-info:first-of-type{border-top:0}
+  .linha-info b{font-weight:700}
+  .btn{border:0;background:var(--amarelo);color:var(--navy);font:inherit;font-weight:800;font-size:15px;border-radius:16px;padding:15px;width:100%;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:10px;box-shadow:0 6px 16px rgba(248,194,28,.35)}
+  .btn:active{transform:scale(.98)}
+  .btn.sec{background:#E7ECF6;box-shadow:none;color:var(--navy);font-size:14px;padding:12px}
+  .abas{display:grid;grid-template-columns:repeat(3,1fr);background:#E2E8F3;border-radius:14px;padding:4px;margin-bottom:14px}
+  .abas button{border:0;background:none;font:inherit;font-weight:700;font-size:13.5px;padding:9px;border-radius:11px;color:var(--suave);cursor:pointer}
+  .abas button.ativo{background:#fff;color:var(--navy);box-shadow:0 2px 6px rgba(0,0,0,.08)}
+  canvas{width:100%;height:190px;display:block;touch-action:none}
+  .resumo{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+  .resumo div{background:#F4F7FC;border-radius:12px;padding:8px;text-align:center}
+  .resumo small{display:block;color:var(--suave);font-size:11px;font-weight:600}
+  .resumo b{font-size:15px}
+  .chips{display:flex;flex-wrap:wrap;gap:8px}
+  .chip{border:1.5px solid var(--linha);background:#fff;border-radius:12px;padding:10px 12px;font:inherit;font-weight:700;font-size:13.5px;color:var(--texto);cursor:pointer}
+  .chip.ativo{border-color:var(--navy);background:var(--navy);color:#fff}
+  label.campo{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 0;border-top:1px solid var(--linha);font-size:14px;font-weight:600}
+  label.campo:first-of-type{border-top:0}
+  label.campo span small{display:block;font-weight:500;color:var(--suave);font-size:12px}
+  .num{display:flex;align-items:center;gap:6px}
+  .num input{width:72px;border:1.5px solid var(--linha);border-radius:10px;padding:8px;font:inherit;font-weight:700;text-align:center;font-size:15px}
+  input[type=text]{width:100%;border:1.5px solid var(--linha);border-radius:12px;padding:11px;font:inherit;font-size:14px;margin-top:8px}
+  .switch{position:relative;width:46px;height:27px;flex-shrink:0}
+  .switch input{opacity:0;width:0;height:0}
+  .switch i{position:absolute;inset:0;background:#CBD3E1;border-radius:99px;transition:.2s;cursor:pointer}
+  .switch i:before{content:"";position:absolute;width:21px;height:21px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.2s}
+  .switch input:checked+i{background:var(--ok)}
+  .switch input:checked+i:before{transform:translateX(19px)}
+  .alerta-item{display:flex;gap:12px;padding:10px 0;border-top:1px solid var(--linha);font-size:13px}
+  .alerta-item:first-child{border-top:0}
+  .alerta-item .bola{width:34px;height:34px;border-radius:10px;background:#FDECE8;color:var(--perigo);display:grid;place-items:center;flex-shrink:0}
+  .vazio{color:var(--suave);font-size:13px;text-align:center;padding:10px}
+  .dica{font-size:12.5px;color:var(--suave);line-height:1.5;margin-top:8px}
+  .dica code{background:#EEF2F9;padding:1px 5px;border-radius:5px}
+  nav{position:fixed;bottom:0;width:100%;max-width:440px;background:#fff;display:grid;grid-template-columns:repeat(4,1fr);padding:8px 6px calc(8px + env(safe-area-inset-bottom));border-top:1px solid var(--linha);z-index:5}
+  nav button{border:0;background:none;font:inherit;font-size:11.5px;font-weight:600;color:#8E9AB0;display:flex;flex-direction:column;align-items:center;gap:3px;cursor:pointer;padding:4px}
+  nav button.ativo{color:var(--navy);font-weight:800}
+  nav svg{width:24px;height:24px}
+  .toast{position:fixed;top:16px;left:50%;transform:translate(-50%,-120px);background:var(--navy);color:#fff;padding:12px 16px;border-radius:14px;font-size:13.5px;font-weight:600;transition:.3s;z-index:20;max-width:92%;box-shadow:0 8px 24px rgba(0,0,0,.25);border-left:4px solid var(--amarelo)}
+  .toast.show{transform:translate(-50%,0)}
+  .sensores{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center}
+  .sensores div{background:#F4F7FC;border-radius:12px;padding:8px 4px}
+  .sensores small{display:block;color:var(--suave);font-size:11px;font-weight:600}
+  .sensores b{font-size:16px;font-weight:800}
+  .sensores span{display:block;font-size:11.5px;color:var(--suave)}
+  .sensores div.falha b{color:var(--perigo);font-size:13px}
+  .selo{font-size:11px;font-weight:700;color:#1E7F47;background:#E5F5EC;padding:4px 8px;border-radius:99px}
+  .selo.aviso{color:#9A5B00;background:#FFF3D6}
+  .login{position:fixed;inset:0;z-index:30;background:var(--navy);display:none;align-items:center;justify-content:center;padding:24px}
+  .login.show{display:flex}
+  .login form{width:100%;max-width:380px;background:#fff;border-radius:24px;padding:26px 22px;box-shadow:0 20px 50px rgba(0,0,0,.3)}
+  .login .marca{margin-bottom:18px}
+  .login .marca h1{color:var(--navy)}
+  .login label{display:block;font-size:13px;font-weight:700;color:var(--suave);margin-top:12px}
+  .login input{width:100%;border:1.5px solid var(--linha);border-radius:12px;padding:12px;font:inherit;font-size:15px;margin-top:6px}
+  .login input:focus{outline:2px solid var(--amarelo);border-color:transparent}
+  .login .erro{color:var(--perigo);font-size:13px;font-weight:600;min-height:18px;margin:10px 0 4px}
+  .login p.rod{font-size:12px;color:var(--suave);text-align:center;margin-top:14px}
+  .sens{display:flex;align-items:center;gap:12px}
+  .sens .barra{flex:1;height:8px;border-radius:99px;background:linear-gradient(90deg,#2B8BE6,#1E9E57,#F8C21C,#F0802A,#D9412B);position:relative}
+  .sens .barra i{position:absolute;top:-4px;width:16px;height:16px;border-radius:50%;background:#fff;border:3px solid var(--navy);transform:translateX(-50%);transition:left .5s}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="marca">
+      <div class="logo">☀︎</div>
+      <div class="div"></div>
+      <h1>Clima<span>Lab</span></h1>
+      <div class="status" id="status"><i></i><span>conectando…</span></div>
+    </div>
+    <div class="ola">
+      <h2 id="saud">Olá!</h2>
+      <p>Monitoramento climático para a agricultura</p>
+    </div>
+  </header>
+
+  <main>
+    <!-- ============ INÍCIO ============ -->
+    <section class="tela ativa" id="t-inicio">
+      <div class="grid2">
+        <div class="medida temp">
+          <div class="ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z"/></svg></div>
+          <small>Temperatura média</small>
+          <div class="valor" id="vTemp">--<sup>°C</sup></div>
+          <div class="sub" id="vTempSub">aguardando leitura</div>
+        </div>
+        <div class="medida umid">
+          <div class="ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 2.7s-6 6.6-6 11.3a6 6 0 0 0 12 0c0-4.7-6-11.3-6-11.3z"/></svg></div>
+          <small>Umidade média</small>
+          <div class="valor" id="vUmid">--<sup>%</sup></div>
+          <div class="sub" id="vUmidSub">aguardando leitura</div>
+        </div>
+      </div>
+
+      <button class="btn" style="margin-bottom:14px" onclick="ir('ajustes')">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+        Alterar período de leitura
+      </button>
+
+      <div class="card">
+        <div class="titulo"><h3>Sensores por altura</h3><span class="selo" id="seloSensores">--</span></div>
+        <div class="sensores">
+          <div id="sTopo"><small>Topo</small><b>--</b><span>--</span></div>
+          <div id="sMeio"><small>Meio</small><b>--</b><span>--</span></div>
+          <div id="sBase"><small>Base</small><b>--</b><span>--</span></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="titulo"><h3>Últimas 24 horas</h3><a onclick="ir('graficos')">Ver gráficos ›</a></div>
+        <canvas id="miniGraf" style="height:120px"></canvas>
+      </div>
+
+      <div class="card">
+        <div class="titulo"><h3>Estação</h3></div>
+        <div class="linha-info"><span>Última leitura</span><b id="iUltima">--</b></div>
+        <div class="linha-info"><span>Período de leitura</span><b id="iIntervalo">--</b></div>
+        <div class="linha-info"><span>Alertas</span><b id="iAlertas">--</b></div>
+        <div class="linha-info"><span>Backup microSD + RTC</span><b id="iSD">--</b></div>
+      </div>
+    </section>
+
+    <!-- ============ GRÁFICOS ============ -->
+    <section class="tela" id="t-graficos">
+      <div class="abas" id="abasPeriodo">
+        <button class="ativo" data-p="dia">Dia</button>
+        <button data-p="semana">Semana</button>
+        <button data-p="mes">Mês</button>
+      </div>
+      <div class="card">
+        <div class="titulo"><h3>🌡️ Temperatura (°C)</h3></div>
+        <canvas id="gTemp"></canvas>
+        <div class="resumo"><div><small>Mínima</small><b id="rTmin">--</b></div><div><small>Média</small><b id="rTmed">--</b></div><div><small>Máxima</small><b id="rTmax">--</b></div></div>
+      </div>
+      <div class="card">
+        <div class="titulo"><h3>💧 Umidade (%)</h3></div>
+        <canvas id="gUmid"></canvas>
+        <div class="resumo"><div><small>Mínima</small><b id="rUmin">--</b></div><div><small>Média</small><b id="rUmed">--</b></div><div><small>Máxima</small><b id="rUmax">--</b></div></div>
+      </div>
+    </section>
+
+    <!-- ============ ALERTAS ============ -->
+    <section class="tela" id="t-alertas">
+      <div class="card">
+        <div class="titulo"><h3>Avisar quando…</h3>
+          <label class="switch"><input type="checkbox" id="aAtivo"><i></i></label></div>
+        <label class="campo"><span>Temperatura acima de</span><div class="num"><input type="number" id="aTmax" step="0.5"> °C</div></label>
+        <label class="campo"><span>Temperatura abaixo de</span><div class="num"><input type="number" id="aTmin" step="0.5"> °C</div></label>
+        <label class="campo"><span>Umidade abaixo de<small>Seca em Cuiabá: atenção abaixo de 30%</small></span><div class="num"><input type="number" id="aUmin"> %</div></label>
+        <label class="campo"><span>Umidade acima de<small>Risco de fungos na lavoura</small></span><div class="num"><input type="number" id="aUmax"> %</div></label>
+      </div>
+      <div class="card">
+        <div class="titulo"><h3>Notificação push no celular</h3></div>
+        <p class="dica">Instale o app gratuito <b>ntfy</b> (Android/iOS), toque em “+” e assine o mesmo tópico abaixo (use um nome difícil de adivinhar). O servidor envia o push mesmo com este app fechado.</p>
+        <input type="text" id="aTopico" placeholder="ex.: climalab-gabriel-2026">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px">
+          <button class="btn sec" onclick="testarPush()">Testar push</button>
+          <button class="btn sec" onclick="permitirNotif()">Avisos no navegador</button>
+        </div>
+      </div>
+      <button class="btn" onclick="salvarAlertas()">💾 Salvar alertas</button>
+      <div class="card" style="margin-top:14px">
+        <div class="titulo"><h3>Alertas recentes</h3></div>
+        <div id="listaAlertas"><div class="vazio">Nenhum alerta ainda</div></div>
+      </div>
+    </section>
+
+    <!-- ============ AJUSTES ============ -->
+    <section class="tela" id="t-ajustes">
+      <div class="card">
+        <div class="titulo"><h3>Período de leitura do Arduino</h3></div>
+        <p class="dica" style="margin:0 0 12px">De quanto em quanto tempo a estação mede e envia a média de temperatura e umidade.</p>
+        <div class="chips" id="chipsIntervalo">
+          <button class="chip" data-s="30">30 s</button>
+          <button class="chip" data-s="60">1 min</button>
+          <button class="chip" data-s="300">5 min</button>
+          <button class="chip" data-s="900">15 min</button>
+          <button class="chip" data-s="1800">30 min</button>
+          <button class="chip" data-s="3600">1 hora</button>
+        </div>
+        <label class="campo" style="margin-top:8px;border-top:1px solid var(--linha)"><span>Personalizado<small>em segundos (mín. 15)</small></span><div class="num"><input type="number" id="intervaloCustom" min="15"> s</div></label>
+        <button class="btn" style="margin-top:6px" onclick="salvarIntervalo()">Aplicar período</button>
+        <p class="dica">O Arduino recebe o novo período junto com a resposta da próxima leitura.</p>
+      </div>
+      <div class="card">
+        <div class="titulo"><h3>Sobre</h3></div>
+        <div class="linha-info"><span>Projeto</span><b>Estação em escala reduzida</b></div>
+        <div class="linha-info"><span>Hardware</span><b>UNO + ESP-01 + 3× DHT22</b></div>
+        <div class="linha-info"><span>Modo</span><b id="iModo">--</b></div>
+      </div>
+      <div class="card">
+        <div class="titulo"><h3>Conta</h3></div>
+        <div class="linha-info"><span>Usuário</span><b id="iUsuario">--</b></div>
+        <button class="btn sec" style="margin-top:8px" onclick="sair()">Sair</button>
+      </div>
+    </section>
+  </main>
+
+  <nav>
+    <button class="ativo" data-t="inicio"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3 2 11h3v9h5v-6h4v6h5v-9h3z"/></svg>Início</button>
+    <button data-t="graficos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m7 15 4-5 4 3 5-7"/></svg>Gráficos</button>
+    <button data-t="alertas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>Alertas</button>
+    <button data-t="ajustes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Ajustes</button>
+  </nav>
+  <div class="toast" id="toast"></div>
+</div>
+
+<div class="login" id="login">
+  <form id="formLogin" autocomplete="on">
+    <div class="marca">
+      <div class="logo">☀︎</div>
+      <div class="div" style="background:var(--linha)"></div>
+      <h1>Clima<span>Lab</span></h1>
+    </div>
+    <h2 style="font-size:20px;font-weight:800;color:var(--navy)">Entrar</h2>
+    <label for="lUsuario">Usuário</label>
+    <input id="lUsuario" name="username" autocomplete="username" required>
+    <label for="lSenha">Senha</label>
+    <input id="lSenha" name="password" type="password" autocomplete="current-password" required>
+    <div class="erro" id="lErro" role="alert"></div>
+    <button class="btn" type="submit">Entrar</button>
+    <p class="rod">Estação meteorológica em escala reduzida</p>
+  </form>
+</div>
+
+<script>
+/* =========================================================
+   ClimaLab — app web
+   Fala com o servidor caseiro (server.js) pela API /api/*.
+   Se o servidor não responder, entra em MODO DEMONSTRAÇÃO
+   com dados simulados (útil para apresentar o protótipo).
+   ========================================================= */
+let DEMO = false, config = null, periodo = 'dia', ultimoTs = 0, alertaLocal = {};
+const $ = id => document.getElementById(id);
+
+// ---------- Modo demonstração (dados simulados de Cuiabá) ----------
+const demo = (() => {
+  const cfg = { intervalo: 60, alertas: { ativo: true, tempMax: 38, tempMin: 15, umidMin: 30, umidMax: 85, ntfyTopico: '' } };
+  const clima = ts => {
+    const d = new Date(ts), h = d.getHours() + d.getMinutes() / 60;
+    const dia = Math.floor(ts / 864e5);
+    const base = 27 + 3 * Math.sin(dia * 1.7) ;
+    const t = base + 6 * Math.sin((h - 9) / 24 * 2 * Math.PI) + Math.sin(ts / 9e5) * .6;
+    const u = Math.max(18, Math.min(92, 62 - (t - 27) * 3.2 + Math.cos(dia) * 6));
+    return { t: +t.toFixed(1), u: +u.toFixed(1) };
+  };
+  const hist = p => {
+    const op = { dia: [864e5, 18e5], semana: [6048e5, 108e5], mes: [2592e6, 864e5] }[p];
+    const out = []; const ag = Date.now();
+    for (let ts = Math.floor((ag - op[0]) / op[1]) * op[1]; ts <= ag; ts += op[1]) {
+      const c = clima(ts + op[1] / 2); let mn = c.t, mx = c.t;
+      if (p === 'mes') { mn = clima(ts + 6 * 36e5).t; mx = clima(ts + 15 * 36e5).t; c.t = +((mn + mx) / 2).toFixed(1); }
+      out.push({ ts, ...c, tMin: mn, tMax: mx });
+    }
+    return out;
+  };
+  return {
+    atual: () => { const c = clima(Date.now());
+      return { usuario: 'demonstração', ultima: { ts: Date.now(), ...c, sd: true, s: [{ t: +(c.t + .5).toFixed(1), u: +(c.u + 2).toFixed(1) }, c, { t: +(c.t - .5).toFixed(1), u: +(c.u - 1).toFixed(1) }] }, online: true, config: cfg, alertas: [] }; },
+    historico: hist,
+    salvar: n => { if (n.intervalo) cfg.intervalo = n.intervalo; if (n.alertas) Object.assign(cfg.alertas, n.alertas); return cfg; }
+  };
+})();
+
+// ---------- API ----------
+async function api(caminho, opcoes) {
+  if (DEMO) {
+    if (caminho === '/api/atual') return demo.atual();
+    if (caminho.startsWith('/api/historico')) return demo.historico(new URL(caminho, location.href).searchParams.get('periodo'));
+    if (caminho === '/api/config') return demo.salvar(JSON.parse(opcoes.body));
+    return { ok: true };
+  }
+  const r = await fetch(caminho, { credentials: 'same-origin', ...opcoes });
+  if (r.status === 401 && caminho !== '/api/login') { mostrarLogin(); throw new Error('login'); }
+  const dados = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(dados.erro || 'Erro ' + r.status);
+  return dados;
+}
+const postJSON = (caminho, corpo) => api(caminho, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo || {}) });
+
+// ---------- Login ----------
+let timerAtual = null;
+function mostrarLogin() { $('login').classList.add('show'); clearInterval(timerAtual); timerAtual = null; setTimeout(() => $('lUsuario').focus(), 50); }
+$('formLogin').onsubmit = async e => {
+  e.preventDefault(); $('lErro').textContent = '';
+  try {
+    await postJSON('/api/login', { usuario: $('lUsuario').value.trim(), senha: $('lSenha').value });
+    $('lSenha').value = ''; $('login').classList.remove('show'); iniciar();
+  } catch (err) { $('lErro').textContent = err.message; }
+};
+async function sair() {
+  if (DEMO) return toast('Modo demonstração');
+  try { await postJSON('/api/logout'); } catch {}
+  mostrarLogin();
+}
+
+// ---------- Utilidades ----------
+const fmtHora = ts => new Date(ts).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+const fmtIntervalo = s => s < 60 ? `${s} s` : s < 3600 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(s % 3600 ? 1 : 0)} h`;
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove('show'), 3200); }
+function saudacao() { const h = new Date().getHours(); $('saud').textContent = h < 12 ? 'Bom dia!' : h < 18 ? 'Boa tarde!' : 'Boa noite!'; }
+
+// ---------- Gráfico (canvas, sem bibliotecas) ----------
+function grafico(canvas, dados, chave, cor, unidade, compacto) {
+  const dpr = window.devicePixelRatio || 1, W = canvas.clientWidth, H = canvas.clientHeight;
+  canvas.width = W * dpr; canvas.height = H * dpr;
+  const c = canvas.getContext('2d'); c.scale(dpr, dpr); c.clearRect(0, 0, W, H);
+  if (!dados.length) { c.fillStyle = '#8E9AB0'; c.font = '13px "Plus Jakarta Sans", sans-serif'; c.textAlign = 'center'; c.fillText('Sem dados neste período', W / 2, H / 2); return; }
+  const pad = compacto ? { l: 6, r: 6, t: 10, b: 18 } : { l: 34, r: 10, t: 12, b: 24 };
+  const vals = dados.map(d => d[chave]);
+  let mn = Math.min(...vals), mx = Math.max(...vals); const folga = Math.max(1, (mx - mn) * .15); mn -= folga; mx += folga;
+  const x = i => pad.l + (dados.length === 1 ? (W - pad.l - pad.r) / 2 : i * (W - pad.l - pad.r) / (dados.length - 1));
+  const y = v => pad.t + (1 - (v - mn) / (mx - mn)) * (H - pad.t - pad.b);
+  c.font = '10.5px "Plus Jakarta Sans", sans-serif'; c.fillStyle = '#8E9AB0'; c.strokeStyle = '#EDF1F7'; c.lineWidth = 1;
+  if (!compacto) for (let k = 0; k <= 3; k++) { const v = mn + (mx - mn) * k / 3, yy = y(v); c.beginPath(); c.moveTo(pad.l, yy); c.lineTo(W - pad.r, yy); c.stroke(); c.textAlign = 'right'; c.fillText(v.toFixed(0), pad.l - 6, yy + 3); }
+  // rótulos do eixo X
+  c.textAlign = 'center'; const nRot = compacto ? 4 : 5;
+  for (let k = 0; k < nRot; k++) {
+    const i = Math.round(k * (dados.length - 1) / (nRot - 1)); const d = new Date(dados[i].ts);
+    const txt = periodo === 'mes' && !compacto ? d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })
+              : periodo === 'semana' && !compacto ? d.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '') : fmtHora(dados[i].ts);
+    c.fillText(txt, Math.min(Math.max(x(i), pad.l + 14), W - pad.r - 14), H - 5);
+  }
+  // área
+  const g = c.createLinearGradient(0, pad.t, 0, H - pad.b); g.addColorStop(0, cor + '55'); g.addColorStop(1, cor + '00');
+  c.beginPath(); dados.forEach((d, i) => i ? c.lineTo(x(i), y(d[chave])) : c.moveTo(x(i), y(d[chave])));
+  c.lineTo(x(dados.length - 1), H - pad.b); c.lineTo(x(0), H - pad.b); c.closePath(); c.fillStyle = g; c.fill();
+  // linha
+  c.beginPath(); dados.forEach((d, i) => i ? c.lineTo(x(i), y(d[chave])) : c.moveTo(x(i), y(d[chave])));
+  c.strokeStyle = cor; c.lineWidth = 2.5; c.lineJoin = 'round'; c.stroke();
+  // tooltip
+  if (canvas._sel != null && dados[canvas._sel]) {
+    const i = canvas._sel, d = dados[i], xx = x(i), yy = y(d[chave]);
+    c.strokeStyle = '#C9D2E3'; c.setLineDash([4, 4]); c.beginPath(); c.moveTo(xx, pad.t); c.lineTo(xx, H - pad.b); c.stroke(); c.setLineDash([]);
+    c.fillStyle = '#fff'; c.strokeStyle = cor; c.lineWidth = 3; c.beginPath(); c.arc(xx, yy, 5, 0, 7); c.fill(); c.stroke();
+    const quando = periodo === 'dia' ? fmtHora(d.ts) : new Date(d.ts).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: periodo === 'semana' ? '2-digit' : undefined, minute: periodo === 'semana' ? '2-digit' : undefined });
+    const txt = `${d[chave].toFixed(1)}${unidade} · ${quando}`; c.font = 'bold 11.5px "Plus Jakarta Sans", sans-serif';
+    const tw = c.measureText(txt).width + 16, tx = Math.min(Math.max(xx - tw / 2, 2), W - tw - 2);
+    c.fillStyle = '#0B2550'; c.beginPath(); c.roundRect(tx, 0, tw, 22, 8); c.fill(); c.fillStyle = '#fff'; c.textAlign = 'left'; c.fillText(txt, tx + 8, 15);
+  }
+  canvas._dados = dados; canvas._redesenhar = () => grafico(canvas, dados, chave, cor, unidade, compacto);
+  canvas._x = x;
+}
+function ativarToque(canvas) {
+  const sel = e => { if (!canvas._dados) return; const r = canvas.getBoundingClientRect(); const px = (e.touches ? e.touches[0].clientX : e.clientX) - r.left;
+    let best = 0, bd = 1e9; canvas._dados.forEach((_, i) => { const dd = Math.abs(canvas._x(i) - px); if (dd < bd) { bd = dd; best = i; } }); canvas._sel = best; canvas._redesenhar(); };
+  canvas.addEventListener('pointermove', sel); canvas.addEventListener('pointerdown', sel);
+  canvas.addEventListener('pointerleave', () => { canvas._sel = null; canvas._redesenhar && canvas._redesenhar(); });
+}
+['gTemp', 'gUmid'].forEach(id => ativarToque($(id)));
+
+// ---------- Tela inicial ----------
+async function atualizarAtual() {
+  try {
+    const r = await api('/api/atual');
+    config = r.config;
+    const st = $('status');
+    st.className = 'status ' + (DEMO ? 'demo' : r.online ? 'on' : '');
+    st.querySelector('span').textContent = DEMO ? 'demonstração' : r.online ? 'online' : 'estação offline';
+    $('iModo').textContent = DEMO ? 'Demonstração (simulado)' : 'Servidor caseiro';
+    $('iIntervalo').textContent = fmtIntervalo(config.intervalo);
+    $('iAlertas').textContent = config.alertas.ativo ? 'Ativados' : 'Desligados';
+    $('iUsuario').textContent = r.usuario || '--';
+    if (r.ultima) {
+      const { t, u, ts } = r.ultima;
+      $('vTemp').innerHTML = `${t.toFixed(1).replace('.', ',')}<sup>°C</sup>`; $('vUmid').innerHTML = `${Math.round(u)}<sup>%</sup>`;
+      $('vTempSub').textContent = t >= 35 ? 'Muito quente' : t >= 30 ? 'Quente' : t >= 22 ? 'Agradável' : 'Fresco';
+      $('vUmidSub').textContent = u < 20 ? 'Emergência (seca)' : u < 30 ? 'Atenção: ar seco' : u < 60 ? 'Adequada' : 'Ar úmido';
+      $('iUltima').textContent = fmtHora(ts);
+      // sensores: s = [base, meio, topo]
+      const sens = r.ultima.s || [];
+      [['sBase', sens[0]], ['sMeio', sens[1]], ['sTopo', sens[2]]].forEach(([id, v]) => {
+        const el = $(id); el.classList.toggle('falha', !!sens.length && !v);
+        el.querySelector('b').textContent = v ? v.t.toFixed(1).replace('.', ',') + '°' : sens.length ? 'falha' : '--';
+        el.querySelector('span').textContent = v ? Math.round(v.u) + '%' : '--';
+      });
+      const ok = sens.filter(Boolean).length;
+      $('seloSensores').textContent = sens.length ? `${ok} DHT22 ativo${ok === 1 ? '' : 's'}` : '--';
+      $('seloSensores').classList.toggle('aviso', sens.length && ok < 3);
+      $('iSD').textContent = r.ultima.sd ? 'Ativo' : 'Sem cartão';
+      $('iSD').style.color = r.ultima.sd ? 'var(--ok)' : 'var(--perigo)';
+      verificarAlertaNavegador(t, u);
+      if (ts !== ultimoTs) { ultimoTs = ts; carregarMini(); }
+    }
+    preencherAlertas(r.alertas || []);
+  } catch (e) {
+    if (e.message !== 'login') { const st = $('status'); st.className = 'status'; st.querySelector('span').textContent = 'sem conexão'; }
+  }
+}
+async function carregarMini() {
+  const d = await api('/api/historico?periodo=dia'); const p = periodo; periodo = 'dia';
+  grafico($('miniGraf'), d, 't', '#F0802A', '°C', true); periodo = p;
+}
+
+// ---------- Gráficos ----------
+async function carregarGraficos() {
+  const d = await api('/api/historico?periodo=' + periodo);
+  $('gTemp')._sel = $('gUmid')._sel = null;
+  grafico($('gTemp'), d, 't', '#F0802A', '°C'); grafico($('gUmid'), d, 'u', '#2B8BE6', '%');
+  const est = (k, f = 1) => { if (!d.length) return ['--', '--', '--']; const v = d.map(x => x[k]);
+    return [Math.min(...v), v.reduce((a, b) => a + b, 0) / v.length, Math.max(...v)].map(n => n.toFixed(f)); };
+  const tmin = d.length ? Math.min(...d.map(x => x.tMin ?? x.t)).toFixed(1) : '--';
+  const tmax = d.length ? Math.max(...d.map(x => x.tMax ?? x.t)).toFixed(1) : '--';
+  const [, tm] = est('t'); const [um0, um, um1] = est('u', 0);
+  $('rTmin').textContent = tmin + '°'; $('rTmed').textContent = tm + '°'; $('rTmax').textContent = tmax + '°';
+  $('rUmin').textContent = um0 + '%'; $('rUmed').textContent = um + '%'; $('rUmax').textContent = um1 + '%';
+}
+$('abasPeriodo').onclick = e => { const b = e.target.closest('button'); if (!b) return;
+  document.querySelectorAll('#abasPeriodo button').forEach(x => x.classList.toggle('ativo', x === b)); periodo = b.dataset.p; carregarGraficos(); };
+
+// ---------- Alertas ----------
+function preencherFormAlertas() {
+  const a = config.alertas; $('aAtivo').checked = a.ativo; $('aTmax').value = a.tempMax; $('aTmin').value = a.tempMin;
+  $('aUmin').value = a.umidMin; $('aUmax').value = a.umidMax; $('aTopico').value = a.ntfyTopico || '';
+}
+function preencherAlertas(lista) {
+  $('listaAlertas').innerHTML = lista.length ? lista.map(a => `<div class="alerta-item"><div class="bola">!</div><div><b>${a.titulo}</b><br><span style="color:var(--suave)">${a.msg} · ${fmtHora(a.ts)}</span></div></div>`).join('')
+    : '<div class="vazio">Nenhum alerta ainda</div>';
+}
+async function salvarAlertas() {
+  const alertas = { ativo: $('aAtivo').checked, tempMax: +$('aTmax').value, tempMin: +$('aTmin').value, umidMin: +$('aUmin').value, umidMax: +$('aUmax').value, ntfyTopico: $('aTopico').value.trim() };
+  try { config = await postJSON('/api/config', { alertas }); alertaLocal = {}; toast('Alertas salvos ✔'); atualizarAtual(); return true; }
+  catch (e) { if (e.message !== 'login') toast(e.message); return false; }
+}
+async function testarPush() {
+  if (DEMO) return toast('No modo demonstração o push não é enviado');
+  if (!(await salvarAlertas())) return;
+  try { await postJSON('/api/teste-push'); toast('Push de teste enviado — confira o app ntfy'); } catch (e) { toast(e.message); }
+}
+async function permitirNotif() {
+  if (!('Notification' in window)) return toast('Este navegador não suporta notificações');
+  const p = await Notification.requestPermission(); toast(p === 'granted' ? 'Avisos do navegador ativados ✔' : 'Permissão negada');
+}
+function verificarAlertaNavegador(t, u) { // aviso extra enquanto o app está aberto
+  if (!config?.alertas.ativo) return; const a = config.alertas;
+  const regras = { tempMax: [t > a.tempMax, `Temperatura alta: ${t.toFixed(1)} °C`], tempMin: [t < a.tempMin, `Temperatura baixa: ${t.toFixed(1)} °C`],
+                   umidMin: [u < a.umidMin, `Umidade baixa: ${Math.round(u)}%`], umidMax: [u > a.umidMax, `Umidade alta: ${Math.round(u)}%`] };
+  for (const [k, [disp, msg]] of Object.entries(regras)) {
+    if (disp && !alertaLocal[k]) { toast('⚠️ ' + msg); try { if (Notification.permission === 'granted') new Notification('ClimaLab', { body: msg }); } catch {} }
+    alertaLocal[k] = disp;
+  }
+}
+
+// ---------- Período de leitura ----------
+let intervaloEscolhido = null;
+$('chipsIntervalo').onclick = e => { const b = e.target.closest('.chip'); if (!b) return; intervaloEscolhido = +b.dataset.s; $('intervaloCustom').value = ''; marcarChip(); };
+$('intervaloCustom').oninput = e => { intervaloEscolhido = +e.target.value; marcarChip(); };
+function marcarChip() { document.querySelectorAll('#chipsIntervalo .chip').forEach(c => c.classList.toggle('ativo', +c.dataset.s === (intervaloEscolhido ?? config?.intervalo))); }
+async function salvarIntervalo() {
+  const s = intervaloEscolhido ?? config.intervalo;
+  if (!(s >= 15)) return toast('O período mínimo é 15 segundos');
+  try { config = await postJSON('/api/config', { intervalo: s });
+        toast(`Período alterado para ${fmtIntervalo(config.intervalo)} ✔`); atualizarAtual(); } catch (e) { if (e.message !== 'login') toast(e.message); }
+}
+
+// ---------- Navegação ----------
+function ir(t) {
+  document.querySelectorAll('.tela').forEach(s => s.classList.toggle('ativa', s.id === 't-' + t));
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('ativo', b.dataset.t === t));
+  window.scrollTo(0, 0);
+  if (t === 'graficos') carregarGraficos();
+  if (t === 'alertas' && config) preencherFormAlertas();
+  if (t === 'ajustes') { intervaloEscolhido = null; marcarChip(); }
+  if (t === 'inicio') carregarMini();
+}
+document.querySelector('nav').onclick = e => { const b = e.target.closest('button'); if (b) ir(b.dataset.t); };
+window.addEventListener('resize', () => { ['gTemp', 'gUmid', 'miniGraf'].forEach(id => $(id)._redesenhar && $(id)._redesenhar()); });
+
+// Aberto direto do arquivo (sem servidor) = modo demonstração para apresentar
+DEMO = location.protocol === 'file:';
+function iniciar() {
+  saudacao();
+  atualizarAtual().then(() => { if (!$('login').classList.contains('show')) carregarMini(); });
+  clearInterval(timerAtual);
+  timerAtual = setInterval(atualizarAtual, 10000); // "tempo real": atualiza a cada 10 s
+}
+iniciar();
+</script>
+</body>
+</html>

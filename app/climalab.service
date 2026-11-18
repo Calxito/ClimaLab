@@ -1,0 +1,20 @@
+# Alternativa SEM Docker: serviço systemd
+# sudo cp climalab.service /etc/systemd/system/ && sudo systemctl enable --now climalab
+[Unit]
+Description=ClimaLab - estacao meteorologica
+After=network-online.target
+
+[Service]
+User=climalab
+WorkingDirectory=/opt/climalab
+ExecStart=/usr/bin/node /opt/climalab/server.js
+Environment=COOKIE_SEGURO=1 CONFIAR_PROXY=1
+Restart=always
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/climalab/dados
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

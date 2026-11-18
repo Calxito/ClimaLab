@@ -1,0 +1,35 @@
+# ClimaLab - app + HTTPS (Caddy)
+# Subir:   docker compose up -d --build
+services:
+  climalab:
+    build: .
+    container_name: climalab
+    restart: unless-stopped
+    environment:
+      - COOKIE_SEGURO=1        # cookie de login só trafega por HTTPS
+      - CONFIAR_PROXY=1        # está atrás do Caddy
+    volumes:
+      - ./dados:/app/dados     # leituras, configurações e senhas (hash) ficam aqui
+    ports:
+      - "4411:3001"            # porta do Arduino (só na rede local - NÃO abra no roteador)
+      - "127.0.0.1:3030:3000"  # app: só acessível de dentro do próprio servidor (Tailscale)
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: climalab-caddy
+    restart: unless-stopped
+    depends_on: [climalab]
+    ports:
+      - "4566:4566"            # HTTPS do ClimaLab na rede de casa
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:

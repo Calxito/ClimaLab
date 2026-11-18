@@ -1,0 +1,12 @@
+# ClimaLab - HTTPS na rede de casa, em porta própria (4566)
+# para não conflitar com outros serviços do servidor nas portas 80/443.
+{
+	auto_https disable_redirects
+}
+
+https://192.168.1.120:4566 {
+	tls internal
+	encode gzip
+	reverse_proxy climalab:3000
+	header Strict-Transport-Security "max-age=31536000"
+}
