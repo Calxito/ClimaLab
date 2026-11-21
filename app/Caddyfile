@@ -2,6 +2,8 @@
 # para não conflitar com outros serviços do servidor nas portas 80/443.
 {
 	auto_https disable_redirects
+	# Navegadores não mandam SNI quando se acessa por IP; sem isto o Caddy recusa o TLS.
+	default_sni 192.168.1.120
 }
 
 https://192.168.1.120:4566 {

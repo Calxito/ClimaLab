@@ -15,6 +15,7 @@
 'use strict';
 const http = require('http');
 const https = require('https');
+const tls = require('tls');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -31,6 +32,10 @@ const PASTA_DADOS = process.env.PASTA_DADOS || path.join(__dirname, 'dados');
 const ARQ_LEITURAS = path.join(PASTA_DADOS, 'leituras.jsonl');
 const ARQ_CONFIG = path.join(PASTA_DADOS, 'config.json');
 const ARQ_SEGREDOS = path.join(PASTA_DADOS, 'segredos.json');
+const ARQ_ACEITES = path.join(PASTA_DADOS, 'aceites.json');   // quem aceitou os Termos/Privacidade e quando (LGPD)
+// Versão dos Termos de Uso e da Política de Privacidade. Ao mudar os textos, mude esta data
+// (e a mesma em public/app.js): todos aceitam de novo no próximo acesso.
+const VERSAO_TERMOS = '2026-11-20';
 const PASTA_PUBLICA = path.join(__dirname, 'public');
 const UM_MES_MS = 31 * 24 * 3600e3;
 
@@ -45,6 +50,15 @@ catch {
 }
 const hashSenha = (senha, sal) => crypto.scryptSync(senha, Buffer.from(sal, 'hex'), 64);
 const iguais = (a, b) => a.length === b.length && crypto.timingSafeEqual(a, b);
+// Se o setup.js (cadastro em lote, novo administrador) mexeu no arquivo, relê sem precisar reiniciar
+let mtimeSegredos = 0;
+try { mtimeSegredos = fs.statSync(ARQ_SEGREDOS).mtimeMs; } catch {}
+function recarregarSegredos() {
+  try {
+    const m = fs.statSync(ARQ_SEGREDOS).mtimeMs;
+    if (m !== mtimeSegredos) { segredos = JSON.parse(fs.readFileSync(ARQ_SEGREDOS, 'utf8')); mtimeSegredos = m; }
+  } catch {}
+}
 function senhaConfere(usuario, senha) {
   const u = segredos.usuarios.find(x => x.usuario === usuario);
   const sal = u ? u.sal : '00'.repeat(16);                   // gasta o mesmo tempo mesmo se o usuário não existir
@@ -52,6 +66,118 @@ function senhaConfere(usuario, senha) {
   return !!u && iguais(h, Buffer.from(u.hash, 'hex'));
 }
 const tokenArduino = Buffer.from(segredos.tokenArduino);
+
+// Altera o segredos.json relendo o arquivo antes (assim não apaga usuários criados pelo setup.js
+// enquanto o servidor estava rodando). Grava num arquivo temporário e troca, para nunca corromper.
+function modificarSegredos(alterar) {
+  const atual = JSON.parse(fs.readFileSync(ARQ_SEGREDOS, 'utf8'));
+  alterar(atual);
+  const tmp = ARQ_SEGREDOS + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(atual, null, 2), { mode: 0o600 });
+  fs.renameSync(tmp, ARQ_SEGREDOS);
+  segredos = atual;
+  try { mtimeSegredos = fs.statSync(ARQ_SEGREDOS).mtimeMs; } catch {}
+}
+const novoHash = senha => { const sal = crypto.randomBytes(16); return { sal: sal.toString('hex'), hash: crypto.scryptSync(senha, sal, 64).toString('hex') }; };
+
+// ---------------- Aceite dos Termos/Privacidade (LGPD) ----------------
+let aceites = {};
+try { aceites = JSON.parse(fs.readFileSync(ARQ_ACEITES, 'utf8')); } catch {}
+const salvarAceites = () => fs.writeFileSync(ARQ_ACEITES, JSON.stringify(aceites, null, 2), { mode: 0o600 });
+const aceitouTermos = usuario => aceites[usuario]?.versao === VERSAO_TERMOS;
+
+// ---------------- Usuários: administrador e e-mail ----------------
+// Quem foi criado pelo setup.js (no servidor) é administrador. Quem o administrador cria pelo app, não.
+const acharUsuario = nome => segredos.usuarios.find(x => x.usuario === nome);
+const ehAdmin = nome => { const u = acharUsuario(nome); return !!u && u.admin !== false; };
+const EMAIL_VALIDO = /^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,190}\.[A-Za-z]{2,24}$/;
+const USUARIO_VALIDO = /^[A-Za-z0-9._-]{3,32}$/;
+// Acha a conta pelo nome de usuário OU pelo e-mail (sem diferenciar maiúsculas)
+function acharPorIdentificador(id) {
+  const x = String(id || '').trim().toLowerCase();
+  if (!x) return null;
+  return segredos.usuarios.find(u => u.usuario.toLowerCase() === x || (u.email && u.email.toLowerCase() === x)) || null;
+}
+
+// ---------------- Envio de e-mail (Gmail ou qualquer SMTP com SSL na porta 465) ----------------
+// A configuração (com a "senha de app" do Gmail) fica em dados/email.json, criada no servidor com:
+//   docker compose run --rm climalab node setup.js --email
+const ARQ_EMAIL = path.join(PASTA_DADOS, 'email.json');
+function configEmail() { try { const c = JSON.parse(fs.readFileSync(ARQ_EMAIL, 'utf8')); return c.host && c.usuario && c.senha ? c : null; } catch { return null; } }
+const b64 = t => Buffer.from(t, 'utf8').toString('base64');
+
+function enviarEmail(para, assunto, texto) {
+  const cfg = configEmail();
+  if (!cfg) return Promise.reject(new Error('Envio de e-mail não configurado no servidor'));
+  if (!EMAIL_VALIDO.test(para)) return Promise.reject(new Error('E-mail do destinatário inválido'));
+  const remetente = cfg.remetente || cfg.usuario;
+  const corpo = [
+    `From: "ClimaLab" <${remetente}>`,
+    `To: <${para}>`,
+    `Subject: =?UTF-8?B?${b64(assunto)}?=`,
+    `Date: ${new Date().toUTCString()}`,
+    `Message-ID: <${crypto.randomBytes(12).toString('hex')}@climalab>`,
+    'MIME-Version: 1.0',
+    'Content-Type: text/plain; charset=UTF-8',
+    'Content-Transfer-Encoding: base64',
+    '',
+    b64(texto).replace(/.{1,76}/g, '$&\r\n').trimEnd(),
+  ].join('\r\n');
+  // Conversa SMTP: cada passo = [código esperado do servidor, o que responder]
+  const passos = [
+    [220, 'EHLO climalab'], [250, 'AUTH LOGIN'], [334, b64(cfg.usuario)], [334, b64(cfg.senha)],
+    [235, `MAIL FROM:<${remetente}>`], [250, `RCPT TO:<${para}>`], [250, 'DATA'], [354, corpo + '\r\n.'],
+  ];
+  return new Promise((ok, falha) => {
+    const opc = { host: cfg.host, port: +cfg.porta || 465, servername: cfg.host, timeout: 15000 };
+    if (process.env.SMTP_CA_ARQUIVO) opc.ca = fs.readFileSync(process.env.SMTP_CA_ARQUIVO);   // CA própria (usado em testes)
+    let etapa = 0, buf = '', fim = false;
+    const terminar = (erro) => { if (fim) return; fim = true; erro ? (s.destroy(), falha(erro)) : ok(); };
+    const s = tls.connect(opc);
+    s.setEncoding('utf8');
+    s.on('timeout', () => terminar(new Error('Servidor de e-mail não respondeu')));
+    s.on('error', e => terminar(new Error('Falha na conexão com o servidor de e-mail: ' + e.code)));
+    s.on('data', d => {
+      buf += d;
+      let m;
+      while ((m = buf.match(/^(\d{3})([ -])([^\r\n]*)\r?\n/))) {
+        buf = buf.slice(m[0].length);
+        if (m[2] === '-') continue;                          // resposta de várias linhas: espera a última
+        const codigo = +m[1];
+        if (etapa === passos.length) {                         // resposta ao fim da mensagem
+          if (codigo !== 250) return terminar(new Error(`Servidor de e-mail recusou a mensagem (${codigo})`));
+          s.end('QUIT\r\n'); return terminar();
+        }
+        const [esperado, resposta] = passos[etapa];
+        if (codigo !== esperado) {
+          const motivo = etapa >= 2 && etapa <= 4 ? 'usuário ou senha de app do e-mail incorretos' : `código ${codigo}`;
+          return terminar(new Error('Servidor de e-mail recusou: ' + motivo));
+        }
+        s.write(resposta + '\r\n'); etapa++;
+      }
+    });
+  });
+}
+
+// ---------------- "Esqueci minha senha": código de 8 letras enviado por e-mail ----------------
+// Código em vez de link: funciona em qualquer endereço do app (casa ou Tailscale) e não pode ser
+// desviado por um cabeçalho "Host" falso. Vale 30 minutos e aceita no máximo 5 tentativas.
+const codigosReset = new Map();     // usuario -> { hash, expira, tentativas }
+const pedidosReset = new Map();     // 'ip:..' / 'u:..' -> { n, ate }   (limite de pedidos por hora)
+const ALFABETO = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';  // sem 0/O e 1/I, que confundem
+const normalizarCodigo = c => String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+const hashCodigo = c => crypto.createHash('sha256').update(normalizarCodigo(c)).digest();
+function podePedirReset(chave, limite) {
+  const agora = Date.now(), p = pedidosReset.get(chave);
+  const atual = p && p.ate > agora ? p : { n: 0, ate: agora + 3600e3 };
+  if (atual.n >= limite) return false;
+  atual.n++; pedidosReset.set(chave, atual); return true;
+}
+setInterval(() => {
+  const agora = Date.now();
+  for (const [k, c] of codigosReset) if (c.expira < agora) codigosReset.delete(k);
+  for (const [k, p] of pedidosReset) if (p.ate < agora) pedidosReset.delete(k);
+}, 600e3).unref();
 
 // ---------------- Configuração do sistema ----------------
 const CONFIG_PADRAO = {
@@ -135,7 +261,17 @@ setInterval(() => {
   for (const [k, t] of tentativas) if (t.ate < agora) tentativas.delete(k);
 }, 3600e3).unref();
 
-const ipDe = req => (CONFIAR_PROXY && req.headers['x-forwarded-for']?.split(',')[0].trim()) || req.socket.remoteAddress;
+// IP de quem fez o pedido. Atrás do Caddy/Tailscale usamos o ÚLTIMO item do X-Forwarded-For,
+// que é o adicionado pelo proxy de confiança. O primeiro item pode ser inventado por quem faz o pedido
+// (e assim escaparia do bloqueio contra força bruta).
+const ipDe = req => (CONFIAR_PROXY && req.headers['x-forwarded-for']?.split(',').pop().trim()) || req.socket.remoteAddress;
+const bloqueado = chave => { const t = tentativas.get(chave); return t && t.n >= 5 && t.ate > Date.now() ? t.ate : 0; };
+function registrarFalha(chave) {
+  const t = tentativas.get(chave);
+  const n = (t && t.ate > Date.now() ? t.n : 0) + 1;
+  tentativas.set(chave, { n, ate: Date.now() + 15 * 60e3 });
+  return n;
+}
 function lerCookie(req, nome) {
   const m = (req.headers.cookie || '').match(new RegExp('(?:^|;\\s*)' + nome + '=([^;]+)'));
   return m ? m[1] : null;
@@ -156,7 +292,8 @@ const CABECALHOS_SEGURANCA = {
   'X-Frame-Options': 'DENY',
   'Referrer-Policy': 'no-referrer',
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
-  'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+  // Só roda código e fontes do próprio app (nada de script embutido nem de terceiros)
+  'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 };
 function enviar(res, status, corpo, tipo = 'application/json', extra = {}) {
   res.writeHead(status, { 'Content-Type': tipo, 'Cache-Control': 'no-store', ...CABECALHOS_SEGURANCA, ...extra });
@@ -165,9 +302,11 @@ function enviar(res, status, corpo, tipo = 'application/json', extra = {}) {
 function lerJSON(req, limite = 4096) {
   return new Promise((ok, erro) => {
     if (!(req.headers['content-type'] || '').startsWith('application/json')) return erro(new Error('tipo'));
-    let corpo = '';
-    req.on('data', c => { corpo += c; if (corpo.length > limite) { erro(new Error('grande')); req.destroy(); } });
-    req.on('end', () => { try { ok(JSON.parse(corpo)); } catch { erro(new Error('json')); } });
+    let corpo = '', grande = false;
+    // Pedido grande demais: para de guardar (sem gastar memória) e responde com erro no final.
+    // O requestTimeout (15 s) impede que alguém fique mandando dados para sempre.
+    req.on('data', c => { if (grande) return; corpo += c; if (corpo.length > limite) { grande = true; corpo = ''; } });
+    req.on('end', () => { if (grande) return erro(new Error('grande')); try { ok(JSON.parse(corpo)); } catch { erro(new Error('json')); } });
   });
 }
 // Bloqueia pedidos de outros sites (CSRF): o Origin, se existir, tem de ser o próprio host
@@ -182,41 +321,207 @@ const numEntre = (v, min, max) => { if (v === null || v === undefined || v === '
 // =====================================================================
 //  SERVIDOR DO APP (com login)
 // =====================================================================
-const TIPOS = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml',
-                '.png': 'image/png', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json' };
+const TIPOS = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css', '.svg': 'image/svg+xml',
+                '.png': 'image/png', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json',
+                '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' };
+// Arquivos que não mudam (fontes, ícones, biblioteca do QR) podem ficar em cache por 7 dias
+const CACHE_LONGO = /^\/(fonts|icones|vendor)\//;
 
 const servidorApp = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   const rota = url.pathname;
   try {
     if (req.method !== 'GET' && !origemValida(req)) return enviar(res, 403, { erro: 'Origem não permitida' });
+    if (rota.startsWith('/api/')) recarregarSegredos();   // contas cadastradas pelo setup.js aparecem na hora
 
     // ---- Login ----
     if (rota === '/api/login' && req.method === 'POST') {
-      const ip = ipDe(req), t = tentativas.get(ip);
-      if (t && t.n >= 5 && t.ate > Date.now())
-        return enviar(res, 429, { erro: `Muitas tentativas. Tente de novo em ${Math.ceil((t.ate - Date.now()) / 60000)} min.` });
-      const { usuario, senha } = await lerJSON(req);
-      if (!senhaConfere(String(usuario || ''), senha)) {
-        const n = (t && t.ate > Date.now() ? t.n : 0) + 1;
-        tentativas.set(ip, { n, ate: Date.now() + 15 * 60e3 });
-        console.log(`[SEGURANÇA] Login falhou (${n}x) de ${ip}`);
+      const { usuario: u, senha } = await lerJSON(req);
+      const digitado = String(u || '').slice(0, 254);
+      const usuario = acharPorIdentificador(digitado)?.usuario || digitado;   // aceita o usuário ou o e-mail
+      // bloqueio por IP E por usuário: 5 erros = 15 minutos
+      const chaves = ['ip:' + ipDe(req), 'u:' + usuario.toLowerCase()];
+      const ate = Math.max(...chaves.map(bloqueado));
+      if (ate) return enviar(res, 429, { erro: `Muitas tentativas. Tente de novo em ${Math.ceil((ate - Date.now()) / 60000)} min.` });
+      if (!senhaConfere(usuario, senha)) {
+        const n = Math.max(...chaves.map(registrarFalha));
+        console.log(`[SEGURANÇA] Login falhou (${n}x) para "${usuario.replace(/[^\w.-]/g, '?')}" de ${ipDe(req)}`);
         return enviar(res, 401, { erro: 'Usuário ou senha incorretos' });
       }
-      tentativas.delete(ip);
+      chaves.forEach(k => tentativas.delete(k));
       const id = crypto.randomBytes(32).toString('hex');
       sessoes.set(id, { usuario, expira: Date.now() + DIAS_SESSAO * 864e5 });
-      return enviar(res, 200, { ok: true, usuario }, undefined, { 'Set-Cookie': cookieSessao(id, DIAS_SESSAO * 86400) });
+      return enviar(res, 200, { ok: true, usuario, precisaAceitar: !aceitouTermos(usuario), versaoTermos: VERSAO_TERMOS },
+        undefined, { 'Set-Cookie': cookieSessao(id, DIAS_SESSAO * 86400) });
     }
     if (rota === '/api/logout' && req.method === 'POST') {
       const id = lerCookie(req, 'climalab_sessao'); if (id) sessoes.delete(id);
       return enviar(res, 200, { ok: true }, undefined, { 'Set-Cookie': cookieSessao('', 0) });
     }
 
+    // ---- Esqueci minha senha (sem login) ----
+    if (rota === '/api/esqueci' && req.method === 'POST') {
+      const { identificador } = await lerJSON(req);
+      // A resposta é SEMPRE a mesma: assim ninguém descobre quais usuários ou e-mails existem
+      const resposta = { ok: true, mensagem: 'Se existir uma conta com esses dados e um e-mail cadastrado, enviamos um código. Confira sua caixa de entrada e o spam.' };
+      if (!configEmail()) return enviar(res, 503, { erro: 'A recuperação por e-mail ainda não foi configurada. Fale com o administrador.' });
+      if (!podePedirReset('ip:' + ipDe(req), 10)) return enviar(res, 429, { erro: 'Muitos pedidos. Tente de novo em 1 hora.' });
+      const u = acharPorIdentificador(identificador);
+      if (u && u.email && podePedirReset('u:' + u.usuario, 3)) {
+        const codigo = Array.from({ length: 8 }, () => ALFABETO[crypto.randomInt(ALFABETO.length)]).join('');
+        codigosReset.set(u.usuario, { hash: hashCodigo(codigo), expira: Date.now() + 30 * 60e3, tentativas: 0 });
+        const legivel = codigo.slice(0, 4) + '-' + codigo.slice(4);
+        enviarEmail(u.email, 'ClimaLab: código para criar uma nova senha',
+          `Olá, ${u.usuario}!\n\nRecebemos um pedido para criar uma nova senha no ClimaLab.\n\n` +
+          `Seu código é:  ${legivel}\n\nEle vale por 30 minutos. Abra o ClimaLab, toque em "Esqueci minha senha" → "Já tenho um código" e digite o código.\n\n` +
+          `Se você não pediu isso, ignore este e-mail: sua senha continua a mesma.\n\n— ClimaLab · Estação Meteorológica`)
+          .then(() => console.log(`[SENHA] Código de recuperação enviado para a conta "${u.usuario}"`))
+          .catch(e => console.log(`[SENHA] Falha ao enviar e-mail para "${u.usuario}": ${e.message}`));
+      }
+      return enviar(res, 200, resposta);
+    }
+
+    if (rota === '/api/redefinir' && req.method === 'POST') {
+      const { identificador, codigo, nova } = await lerJSON(req);
+      const invalido = () => enviar(res, 400, { erro: 'Código inválido ou expirado. Peça um novo código.' });
+      if (typeof nova !== 'string' || nova.length < 8 || nova.length > 200) return enviar(res, 400, { erro: 'A nova senha precisa ter de 8 a 200 caracteres' });
+      const u = acharPorIdentificador(identificador);
+      const pendente = u && codigosReset.get(u.usuario);
+      if (!pendente || pendente.expira < Date.now() || pendente.tentativas >= 5) return invalido();
+      if (!iguais(hashCodigo(codigo), pendente.hash)) { pendente.tentativas++; return invalido(); }
+      codigosReset.delete(u.usuario);
+      modificarSegredos(sg => { const x = sg.usuarios.find(y => y.usuario === u.usuario); if (x) Object.assign(x, novoHash(nova)); });
+      for (const [k, x] of sessoes) if (x.usuario === u.usuario) sessoes.delete(k);    // desconecta todos os aparelhos
+      tentativas.delete('u:' + u.usuario.toLowerCase());                               // libera o bloqueio de login
+      console.log(`[SENHA] Conta "${u.usuario}" criou uma nova senha pelo código do e-mail`);
+      return enviar(res, 200, { ok: true });
+    }
+
     // ---- API protegida ----
     if (rota.startsWith('/api/')) {
       const s = sessaoDe(req);
       if (!s) return enviar(res, 401, { erro: 'Faça login' });
+
+      // ---- Conta e LGPD (funcionam mesmo antes de aceitar os termos) ----
+      if (rota === '/api/eu' && req.method === 'GET')
+        return enviar(res, 200, { usuario: s.usuario, email: acharUsuario(s.usuario)?.email || '', admin: ehAdmin(s.usuario),
+                                  precisaAceitar: !aceitouTermos(s.usuario), versaoTermos: VERSAO_TERMOS });
+
+      if (rota === '/api/aceitar-termos' && req.method === 'POST') {
+        const { versao, aceito } = await lerJSON(req);
+        if (versao !== VERSAO_TERMOS) return enviar(res, 409, { erro: 'Os termos foram atualizados. Recarregue a página.' });
+        if (aceito !== true) return enviar(res, 400, { erro: 'É preciso aceitar para usar o app.' });
+        aceites[s.usuario] = { versao: VERSAO_TERMOS, em: new Date().toISOString() };
+        salvarAceites();
+        return enviar(res, 200, { ok: true });
+      }
+
+      if (rota === '/api/meus-dados' && req.method === 'GET') {
+        // Acesso e portabilidade (LGPD art. 18): tudo o que o servidor guarda sobre esta conta
+        const minhas = [...sessoes.values()].filter(x => x.usuario === s.usuario).map(x => ({ expira: new Date(x.expira).toISOString() }));
+        return enviar(res, 200, {
+          geradoEm: new Date().toISOString(),
+          conta: { usuario: s.usuario, email: acharUsuario(s.usuario)?.email || null, administrador: ehAdmin(s.usuario),
+                   observacao: 'A senha é guardada só como hash irreversível (scrypt) e por isso não aparece aqui.' },
+          aceiteTermos: aceites[s.usuario] || null,
+          sessoesAtivas: minhas,
+          configuracoesDaEstacao: config,
+          leituras: { quantidade: leituras.length, guardadasPor: '31 dias', exportar: '/api/leituras.csv' }
+        }, 'application/json', { 'Content-Disposition': `attachment; filename="climalab-meus-dados.json"` });
+      }
+
+      if (rota === '/api/senha' && req.method === 'POST') {
+        const { atual, nova } = await lerJSON(req);
+        if (!senhaConfere(s.usuario, atual)) return enviar(res, 401, { erro: 'Senha atual incorreta' });
+        if (typeof nova !== 'string' || nova.length < 8 || nova.length > 200) return enviar(res, 400, { erro: 'A nova senha precisa ter de 8 a 200 caracteres' });
+        modificarSegredos(sg => { const u = sg.usuarios.find(x => x.usuario === s.usuario); if (u) Object.assign(u, novoHash(nova)); });
+        const meu = lerCookie(req, 'climalab_sessao');
+        for (const [k, x] of sessoes) if (x.usuario === s.usuario && k !== meu) sessoes.delete(k);   // desconecta outros aparelhos
+        console.log(`[SEGURANÇA] Senha alterada por "${s.usuario}"`);
+        return enviar(res, 200, { ok: true });
+      }
+
+      if (rota === '/api/excluir-conta' && req.method === 'POST') {
+        // Eliminação (LGPD art. 18, VI): apaga a conta, o aceite e as sessões na hora
+        const { senha } = await lerJSON(req);
+        if (!senhaConfere(s.usuario, senha)) return enviar(res, 401, { erro: 'Senha incorreta' });
+        modificarSegredos(sg => { sg.usuarios = sg.usuarios.filter(x => x.usuario !== s.usuario); });
+        delete aceites[s.usuario]; salvarAceites();
+        for (const [k, x] of sessoes) if (x.usuario === s.usuario) sessoes.delete(k);
+        console.log(`[LGPD] Conta "${s.usuario}" excluída a pedido do titular`);
+        return enviar(res, 200, { ok: true }, undefined, { 'Set-Cookie': cookieSessao('', 0) });
+      }
+
+      // ---- Daqui para baixo, só depois de aceitar os Termos e a Privacidade ----
+      if (!aceitouTermos(s.usuario)) return enviar(res, 403, { erro: 'aceite', precisaAceitar: true, versaoTermos: VERSAO_TERMOS });
+
+      if (rota === '/api/leituras.csv' && req.method === 'GET') {
+        // Exporta as leituras (abre no Excel). Separador ";" e vírgula decimal, padrão brasileiro.
+        const num = v => v == null ? '' : String(v).replace('.', ',');
+        const linhas = ['data_hora;temp_media_C;umid_media_pct;base_C;base_pct;meio_C;meio_pct;topo_C;topo_pct;microSD'];
+        for (const l of leituras) {
+          const sn = l.s || [];
+          linhas.push([new Date(l.ts).toLocaleString('pt-BR', { timeZone: 'America/Cuiaba' }), num(l.t), num(l.u),
+            ...[0, 1, 2].flatMap(i => [num(sn[i]?.t), num(sn[i]?.u)]), l.sd ? 'sim' : 'nao'].join(';'));
+        }
+        return enviar(res, 200, '﻿' + linhas.join('\r\n'), 'text/csv; charset=utf-8',
+          { 'Content-Disposition': 'attachment; filename="climalab-leituras.csv"' });
+      }
+
+      // ---- Painel do administrador (só quem foi criado no servidor pelo setup.js) ----
+      if (rota.startsWith('/api/admin/')) {
+        if (!ehAdmin(s.usuario)) return enviar(res, 403, { erro: 'Somente o administrador pode fazer isso' });
+        const lista = () => segredos.usuarios.map(u => ({ usuario: u.usuario, email: u.email || '', admin: u.admin !== false, aceitouTermos: aceitouTermos(u.usuario) }));
+
+        if (rota === '/api/admin/usuarios' && req.method === 'GET')
+          return enviar(res, 200, { usuarios: lista(), emailConfigurado: !!configEmail() });
+
+        if (rota === '/api/admin/usuarios' && req.method === 'POST') {
+          const { usuario, email, senha } = await lerJSON(req);
+          const nome = String(usuario || '').trim(), mail = String(email || '').trim().toLowerCase();
+          if (!USUARIO_VALIDO.test(nome)) return enviar(res, 400, { erro: 'Usuário: use 3 a 32 letras, números, ponto, - ou _ (sem espaços e sem acentos)' });
+          if (!EMAIL_VALIDO.test(mail)) return enviar(res, 400, { erro: 'E-mail inválido' });
+          if (typeof senha !== 'string' || senha.length < 8 || senha.length > 200) return enviar(res, 400, { erro: 'A senha precisa ter de 8 a 200 caracteres' });
+          if (acharPorIdentificador(nome) || acharPorIdentificador(mail)) return enviar(res, 409, { erro: 'Já existe uma conta com esse usuário ou e-mail' });
+          modificarSegredos(sg => { sg.usuarios.push({ usuario: nome, email: mail, admin: false, ...novoHash(senha) }); });
+          console.log(`[ADMIN] "${s.usuario}" criou a conta "${nome}"`);
+          return enviar(res, 200, { usuarios: lista() });
+        }
+
+        if (rota === '/api/admin/usuarios/email' && req.method === 'POST') {
+          const { usuario, email } = await lerJSON(req);
+          const mail = String(email || '').trim().toLowerCase();
+          if (!acharUsuario(usuario)) return enviar(res, 404, { erro: 'Usuário não encontrado' });
+          if (!EMAIL_VALIDO.test(mail)) return enviar(res, 400, { erro: 'E-mail inválido' });
+          const dono = acharPorIdentificador(mail);
+          if (dono && dono.usuario !== usuario) return enviar(res, 409, { erro: 'Esse e-mail já está em outra conta' });
+          modificarSegredos(sg => { const u = sg.usuarios.find(x => x.usuario === usuario); if (u) u.email = mail; });
+          return enviar(res, 200, { usuarios: lista() });
+        }
+
+        if (rota === '/api/admin/usuarios/remover' && req.method === 'POST') {
+          const { usuario } = await lerJSON(req);
+          if (usuario === s.usuario) return enviar(res, 400, { erro: 'Para apagar a sua própria conta, use "Excluir minha conta"' });
+          const alvo = acharUsuario(usuario);
+          if (!alvo) return enviar(res, 404, { erro: 'Usuário não encontrado' });
+          if (alvo.admin !== false) return enviar(res, 400, { erro: 'Contas de administrador só podem ser removidas no servidor' });
+          modificarSegredos(sg => { sg.usuarios = sg.usuarios.filter(x => x.usuario !== usuario); });
+          delete aceites[usuario]; salvarAceites(); codigosReset.delete(usuario);
+          for (const [k, x] of sessoes) if (x.usuario === usuario) sessoes.delete(k);
+          console.log(`[ADMIN] "${s.usuario}" removeu a conta "${usuario}"`);
+          return enviar(res, 200, { usuarios: lista() });
+        }
+
+        if (rota === '/api/admin/email-teste' && req.method === 'POST') {
+          const meu = acharUsuario(s.usuario)?.email;
+          if (!meu) return enviar(res, 400, { erro: 'Cadastre primeiro o SEU e-mail na lista de usuários' });
+          try {
+            await enviarEmail(meu, 'ClimaLab: teste de e-mail', 'Se você recebeu esta mensagem, o envio de e-mails do ClimaLab está funcionando.\n\n— ClimaLab');
+            return enviar(res, 200, { ok: true, mensagem: `E-mail de teste enviado para ${meu}` });
+          } catch (e) { return enviar(res, 502, { erro: e.message }); }
+        }
+        return enviar(res, 404, { erro: 'Rota não encontrada' });
+      }
 
       if (rota === '/api/atual' && req.method === 'GET') {
         const ultima = leituras[leituras.length - 1] || null;
@@ -258,7 +563,8 @@ const servidorApp = http.createServer(async (req, res) => {
     if (!arq.startsWith(PASTA_PUBLICA + path.sep)) return enviar(res, 403, 'Proibido', 'text/plain');
     fs.readFile(arq, (err, dados) => {
       if (err) return enviar(res, 404, 'Não encontrado', 'text/plain');
-      enviar(res, 200, dados, TIPOS[path.extname(arq)] || 'application/octet-stream');
+      enviar(res, 200, dados, TIPOS[path.extname(arq)] || 'application/octet-stream',
+        CACHE_LONGO.test(rota) ? { 'Cache-Control': 'public, max-age=604800' } : {});
     });
   } catch (e) {
     enviar(res, 400, { erro: 'Requisição inválida' });

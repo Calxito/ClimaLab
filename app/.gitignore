@@ -1,3 +1,4 @@
 dados/
 node_modules/
 *.log
+usuarios_para_cadastrar.txt

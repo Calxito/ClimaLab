@@ -155,3 +155,47 @@ Instale o Node.js 18+ e o Caddy (`apt`). Copie a pasta para `/opt/climalab`, cri
 
 ## Abrir sem servidor (apresentação)
 Dois cliques em `public/index.html` abrem o app em **modo demonstração**, com dados simulados.
+
+---
+
+## Instalar como app (celular e PC)
+O ClimaLab é um **PWA**: o próprio navegador o instala como aplicativo, sem loja.
+- **Android e PC (Chrome/Edge):** botão **Instalar**, no topo do app ou em **Ajustes → Baixar / instalar**.
+- **iPhone:** Safari → Compartilhar → **Adicionar à Tela de Início**.
+- A aba de instalação tem um **QR Code** com o endereço, para abrir no celular a partir do PC.
+
+⚠️ O navegador só instala apps com um **certificado HTTPS confiável**:
+- pelo endereço do **Tailscale** (`https://....ts.net`) funciona direto;
+- pelo IP da rede de casa (`https://192.168.1.120:4566`) só funciona depois de instalar o certificado raiz do Caddy no aparelho (passo 6).
+
+No PC, a tela se ajusta sozinha: menu lateral e conteúdo em duas colunas. No celular, o menu fica embaixo.
+
+## Usuários e "Esqueci minha senha"
+- **Administrador:** quem é criado no servidor com `setup.js`. As contas que já existiam antes desta versão também viram administradoras.
+- No app, o administrador vê **Ajustes → Usuários**: cria contas (usuário, e-mail e senha inicial), troca e-mails e remove contas. Quem é criado por ali é usuário comum e não vê esse painel.
+- **Esqueci minha senha:** na tela de login, a pessoa digita o usuário ou o e-mail. O app manda um **código de 8 letras**, válido por 30 minutos, para o e-mail cadastrado, e ela cria uma senha nova. Limites contra abuso: 3 e-mails por conta por hora, 5 tentativas por código e 10 pedidos por IP por hora.
+
+### Configurar o envio de e-mails (Gmail), uma vez só
+1. Na conta Google que vai **enviar** os e-mails (pode ser uma conta nova, só para o app), ative a **verificação em 2 etapas**: https://myaccount.google.com/security
+2. Crie uma **senha de app**: https://myaccount.google.com/apppasswords (ela tem 16 letras e **não** é a senha normal do Gmail).
+3. No servidor, dentro da pasta do ClimaLab:
+   ```bash
+   sudo docker compose run --rm climalab node setup.js --email
+   ```
+   Digite o Gmail e a senha de app (ela não aparece enquanto você digita). Fica salva só em `dados/email.json`, com acesso restrito.
+4. No app: **Ajustes → Usuários**, cadastre o **seu** e-mail (botão "E-mail" na sua linha) e toque em **Enviar e-mail de teste para mim**.
+
+### Cadastrar várias pessoas de uma vez (lista no PC)
+1. Abra `usuarios_para_cadastrar.txt` e escreva uma pessoa por linha: `email;senha` (senha com no mínimo 8 caracteres).
+2. Dê dois cliques em `cadastrar_usuarios.bat`. Ele envia a lista ao servidor, cadastra todo mundo como usuário comum, apaga a cópia do servidor e **limpa as senhas do arquivo no PC**.
+3. A pessoa entra com o **e-mail** e a senha (o login aceita e-mail ou usuário). Peça para ela trocar a senha em Ajustes.
+
+Quem já tem conta é ignorado. O servidor precisa estar com esta versão (rode antes o `enviar_para_servidor.bat`). No servidor, o comando equivalente é `sudo docker compose exec -T climalab node setup.js --importar < lista.txt`.
+
+## Termos de Uso, Privacidade e Cookies (LGPD)
+- No primeiro acesso, cada usuário aceita os **Termos de Uso** e a **Política de Privacidade**. O aceite fica registrado, com data, em `dados/aceites.json`.
+- **Preencha seus dados** de responsável no início de `public/app.js` (constante `RESPONSAVEL`). A LGPD exige nome e contato de quem cuida dos dados.
+- Para mudar os textos: edite os `<template>` no final de `public/index.html` e troque a data em `VERSAO_TERMOS`, **no `server.js` e no `app.js`**. Todos aceitam de novo no próximo acesso.
+- Em **Ajustes**, o usuário tem os direitos da LGPD: **Baixar meus dados**, **Exportar leituras (CSV)**, **Trocar senha** e **Excluir minha conta**.
+- O app usa só o cookie essencial de login. O aviso de cookies é informativo.
+- A fonte agora fica dentro do app (`public/fonts`), sem Google Fonts. Assim nenhum dado de quem acessa vai para terceiros.

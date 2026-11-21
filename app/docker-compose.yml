@@ -1,10 +1,21 @@
 # ClimaLab - app + HTTPS (Caddy)
 # Subir:   docker compose up -d --build
+
+# Registros (logs) com descarte automático: no máximo 3 arquivos de 5 MB por container.
+# A Política de Privacidade promete isso (LGPD: guardar só o necessário).
+x-logs: &logs
+  logging:
+    driver: json-file
+    options:
+      max-size: "5m"
+      max-file: "3"
+
 services:
   climalab:
     build: .
     container_name: climalab
     restart: unless-stopped
+    <<: *logs
     environment:
       - COOKIE_SEGURO=1        # cookie de login só trafega por HTTPS
       - CONFIAR_PROXY=1        # está atrás do Caddy
@@ -22,6 +33,7 @@ services:
     image: caddy:2-alpine
     container_name: climalab-caddy
     restart: unless-stopped
+    <<: *logs
     depends_on: [climalab]
     ports:
       - "4566:4566"            # HTTPS do ClimaLab na rede de casa

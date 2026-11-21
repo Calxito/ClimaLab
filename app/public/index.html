@@ -2,12 +2,25 @@
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0B2550">
+<meta name="description" content="Monitoramento de temperatura e umidade para a agricultura">
 <title>ClimaLab — Estação Meteorológica</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<!-- App instalável (PWA): ícone na tela inicial do celular e atalho no PC -->
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icones/favicon-64.png">
+<link rel="apple-touch-icon" href="icones/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="ClimaLab">
 <style>
+  /* Fonte guardada no próprio app (antes vinha do Google Fonts, que recebia o IP de quem abria o app) */
+  @font-face{font-family:'Plus Jakarta Sans';font-weight:400;font-display:swap;src:url(fonts/jakarta-400.woff2) format('woff2')}
+  @font-face{font-family:'Plus Jakarta Sans';font-weight:500;font-display:swap;src:url(fonts/jakarta-500.woff2) format('woff2')}
+  @font-face{font-family:'Plus Jakarta Sans';font-weight:600;font-display:swap;src:url(fonts/jakarta-600.woff2) format('woff2')}
+  @font-face{font-family:'Plus Jakarta Sans';font-weight:700;font-display:swap;src:url(fonts/jakarta-700.woff2) format('woff2')}
+  @font-face{font-family:'Plus Jakarta Sans';font-weight:800;font-display:swap;src:url(fonts/jakarta-800.woff2) format('woff2')}
   :root{
     --navy:#0B2550; --navy2:#16367A; --amarelo:#F8C21C; --amarelo2:#FFD75A;
     --fundo:#EEF2F9; --card:#FFFFFF; --texto:#0E1B33; --suave:#5B6B86; --linha:#E1E7F1;
@@ -15,9 +28,9 @@
   }
   *{box-sizing:border-box;margin:0;padding:0}
   body{font-family:'Plus Jakarta Sans',system-ui,sans-serif;background:#0B2550;color:var(--texto);min-height:100vh;display:flex;justify-content:center}
-  .app{width:100%;max-width:440px;min-height:100vh;background:var(--fundo);position:relative;padding-bottom:84px;overflow-x:hidden}
+  .app{width:100%;max-width:440px;min-height:100vh;background:var(--fundo);position:relative;padding-bottom:calc(84px + env(safe-area-inset-bottom));overflow-x:hidden}
   /* topo */
-  header{background:var(--navy);color:#fff;padding:18px 20px 46px;border-radius:0 0 28px 28px;position:relative}
+  header{background:var(--navy);color:#fff;padding:calc(18px + env(safe-area-inset-top)) 20px 46px;border-radius:0 0 28px 28px;position:relative}
   .marca{display:flex;align-items:center;gap:12px}
   .logo{width:46px;height:46px;border-radius:14px;background:var(--amarelo);display:grid;place-items:center;color:var(--navy);font-weight:800;font-size:15px}
   .marca .div{width:1px;height:34px;background:rgba(255,255,255,.35)}
@@ -27,6 +40,8 @@
   .status i{width:8px;height:8px;border-radius:50%;background:#aaa}
   .status.on i{background:#3BE07F;box-shadow:0 0 0 3px rgba(59,224,127,.25)}
   .status.demo i{background:var(--amarelo)}
+  .btn-instalar{display:none;border:0;background:var(--amarelo);color:var(--navy);font:inherit;font-size:11.5px;font-weight:800;padding:6px 11px;border-radius:99px;cursor:pointer;align-items:center;gap:5px}
+  .btn-instalar.show{display:flex}
   .ola{margin-top:18px}
   .ola h2{font-size:24px;font-weight:800}
   .ola p{color:#C7D3EA;font-size:14px;margin-top:2px}
@@ -46,18 +61,21 @@
   .medida .sub{font-size:11.5px;color:var(--suave);margin-top:4px}
   .titulo{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
   .titulo h3{font-size:15.5px;font-weight:800;color:var(--navy)}
-  .titulo a,.link{color:var(--navy2);font-size:13px;font-weight:700;cursor:pointer;text-decoration:none}
-  .info{display:flex;gap:10px;align-items:center;font-size:13px;color:var(--suave)}
+  .titulo a,.link{color:var(--navy2);font-size:13px;font-weight:700;cursor:pointer;text-decoration:none;background:none;border:0;font-family:inherit}
   .linha-info{display:flex;justify-content:space-between;padding:10px 0;border-top:1px solid var(--linha);font-size:13.5px}
   .linha-info:first-of-type{border-top:0}
   .linha-info b{font-weight:700}
   .btn{border:0;background:var(--amarelo);color:var(--navy);font:inherit;font-weight:800;font-size:15px;border-radius:16px;padding:15px;width:100%;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:10px;box-shadow:0 6px 16px rgba(248,194,28,.35)}
   .btn:active{transform:scale(.98)}
+  .btn:disabled{background:#CBD3E1;color:#6B7890;box-shadow:none;cursor:not-allowed}
   .btn.sec{background:#E7ECF6;box-shadow:none;color:var(--navy);font-size:14px;padding:12px}
+  .btn.perigo{background:var(--perigo);color:#fff;box-shadow:none;font-size:14px;padding:12px}
+  .btn-contorno{border:1.5px solid var(--perigo);background:none;color:var(--perigo);font:inherit;font-weight:700;font-size:13.5px;border-radius:12px;padding:10px 14px;cursor:pointer}
   .abas{display:grid;grid-template-columns:repeat(3,1fr);background:#E2E8F3;border-radius:14px;padding:4px;margin-bottom:14px}
   .abas button{border:0;background:none;font:inherit;font-weight:700;font-size:13.5px;padding:9px;border-radius:11px;color:var(--suave);cursor:pointer}
   .abas button.ativo{background:#fff;color:var(--navy);box-shadow:0 2px 6px rgba(0,0,0,.08)}
   canvas{width:100%;height:190px;display:block;touch-action:none}
+  #miniGraf{height:120px}
   .resumo{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
   .resumo div{background:#F4F7FC;border-radius:12px;padding:8px;text-align:center}
   .resumo small{display:block;color:var(--suave);font-size:11px;font-weight:600}
@@ -67,10 +85,11 @@
   .chip.ativo{border-color:var(--navy);background:var(--navy);color:#fff}
   label.campo{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 0;border-top:1px solid var(--linha);font-size:14px;font-weight:600}
   label.campo:first-of-type{border-top:0}
+  label.campo.com-linha{margin-top:8px;border-top:1px solid var(--linha)}
   label.campo span small{display:block;font-weight:500;color:var(--suave);font-size:12px}
   .num{display:flex;align-items:center;gap:6px}
   .num input{width:72px;border:1.5px solid var(--linha);border-radius:10px;padding:8px;font:inherit;font-weight:700;text-align:center;font-size:15px}
-  input[type=text]{width:100%;border:1.5px solid var(--linha);border-radius:12px;padding:11px;font:inherit;font-size:14px;margin-top:8px}
+  input[type=text],input.texto{width:100%;border:1.5px solid var(--linha);border-radius:12px;padding:11px;font:inherit;font-size:14px;margin-top:8px}
   .switch{position:relative;width:46px;height:27px;flex-shrink:0}
   .switch input{opacity:0;width:0;height:0}
   .switch i{position:absolute;inset:0;background:#CBD3E1;border-radius:99px;transition:.2s;cursor:pointer}
@@ -79,15 +98,18 @@
   .switch input:checked+i:before{transform:translateX(19px)}
   .alerta-item{display:flex;gap:12px;padding:10px 0;border-top:1px solid var(--linha);font-size:13px}
   .alerta-item:first-child{border-top:0}
-  .alerta-item .bola{width:34px;height:34px;border-radius:10px;background:#FDECE8;color:var(--perigo);display:grid;place-items:center;flex-shrink:0}
+  .alerta-item .bola{width:34px;height:34px;border-radius:10px;background:#FDECE8;color:var(--perigo);display:grid;place-items:center;flex-shrink:0;font-weight:800}
+  .alerta-item span{color:var(--suave)}
   .vazio{color:var(--suave);font-size:13px;text-align:center;padding:10px}
   .dica{font-size:12.5px;color:var(--suave);line-height:1.5;margin-top:8px}
   .dica code{background:#EEF2F9;padding:1px 5px;border-radius:5px}
+  .duas{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
   nav{position:fixed;bottom:0;width:100%;max-width:440px;background:#fff;display:grid;grid-template-columns:repeat(4,1fr);padding:8px 6px calc(8px + env(safe-area-inset-bottom));border-top:1px solid var(--linha);z-index:5}
   nav button{border:0;background:none;font:inherit;font-size:11.5px;font-weight:600;color:#8E9AB0;display:flex;flex-direction:column;align-items:center;gap:3px;cursor:pointer;padding:4px}
   nav button.ativo{color:var(--navy);font-weight:800}
   nav svg{width:24px;height:24px}
-  .toast{position:fixed;top:16px;left:50%;transform:translate(-50%,-120px);background:var(--navy);color:#fff;padding:12px 16px;border-radius:14px;font-size:13.5px;font-weight:600;transition:.3s;z-index:20;max-width:92%;box-shadow:0 8px 24px rgba(0,0,0,.25);border-left:4px solid var(--amarelo)}
+  nav .nav-marca{display:none}
+  .toast{position:fixed;top:16px;left:50%;transform:translate(-50%,-120px);background:var(--navy);color:#fff;padding:12px 16px;border-radius:14px;font-size:13.5px;font-weight:600;transition:.3s;z-index:60;max-width:92%;box-shadow:0 8px 24px rgba(0,0,0,.25);border-left:4px solid var(--amarelo)}
   .toast.show{transform:translate(-50%,0)}
   .sensores{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center}
   .sensores div{background:#F4F7FC;border-radius:12px;padding:8px 4px}
@@ -97,28 +119,116 @@
   .sensores div.falha b{color:var(--perigo);font-size:13px}
   .selo{font-size:11px;font-weight:700;color:#1E7F47;background:#E5F5EC;padding:4px 8px;border-radius:99px}
   .selo.aviso{color:#9A5B00;background:#FFF3D6}
-  .login{position:fixed;inset:0;z-index:30;background:var(--navy);display:none;align-items:center;justify-content:center;padding:24px}
+  .mb{margin-bottom:14px}
+  /* telas cheias: login e aceite dos termos */
+  .login{position:fixed;inset:0;z-index:30;background:var(--navy);display:none;align-items:center;justify-content:center;padding:24px;overflow-y:auto}
   .login.show{display:flex}
-  .login form{width:100%;max-width:380px;background:#fff;border-radius:24px;padding:26px 22px;box-shadow:0 20px 50px rgba(0,0,0,.3)}
+  .login form,.login .caixa{width:100%;max-width:400px;background:#fff;border-radius:24px;padding:26px 22px;box-shadow:0 20px 50px rgba(0,0,0,.3);margin:auto}
   .login .marca{margin-bottom:18px}
   .login .marca h1{color:var(--navy)}
-  .login label{display:block;font-size:13px;font-weight:700;color:var(--suave);margin-top:12px}
-  .login input{width:100%;border:1.5px solid var(--linha);border-radius:12px;padding:12px;font:inherit;font-size:15px;margin-top:6px}
+  .login .marca .div{background:var(--linha)}
+  .login h2{font-size:20px;font-weight:800;color:var(--navy)}
+  .login label.rotulo{display:block;font-size:13px;font-weight:700;color:var(--suave);margin-top:12px}
+  .login input:not([type=checkbox]){width:100%;border:1.5px solid var(--linha);border-radius:12px;padding:12px;font:inherit;font-size:15px;margin-top:6px}
   .login input:focus{outline:2px solid var(--amarelo);border-color:transparent}
+  .campo-senha{position:relative}
+  .campo-senha input{padding-right:48px!important}
+  .ver-senha{position:absolute;right:6px;bottom:4px;width:40px;height:40px;border:0;background:none;cursor:pointer;color:#64748b;display:flex;align-items:center;justify-content:center;border-radius:10px}
+  .ver-senha:hover{color:var(--navy2);background:rgba(100,116,139,.12)}
+  .ver-senha svg{width:20px;height:20px}
   .login .erro{color:var(--perigo);font-size:13px;font-weight:600;min-height:18px;margin:10px 0 4px}
   .login p.rod{font-size:12px;color:var(--suave);text-align:center;margin-top:14px}
-  .sens{display:flex;align-items:center;gap:12px}
-  .sens .barra{flex:1;height:8px;border-radius:99px;background:linear-gradient(90deg,#2B8BE6,#1E9E57,#F8C21C,#F0802A,#D9412B);position:relative}
-  .sens .barra i{position:absolute;top:-4px;width:16px;height:16px;border-radius:50%;background:#fff;border:3px solid var(--navy);transform:translateX(-50%);transition:left .5s}
+  .legais{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 12px;margin-top:12px}
+  .legais button{background:none;border:0;font:inherit;font-size:12px;color:var(--navy2);text-decoration:underline;cursor:pointer}
+  .marcar{display:flex;gap:12px;align-items:flex-start;padding:14px;border:1.5px solid var(--linha);border-radius:14px;margin:14px 0;font-size:13.5px;line-height:1.5;cursor:pointer}
+  .marcar input{width:20px;height:20px;accent-color:var(--navy);flex-shrink:0;margin-top:2px}
+  .marcar button{background:none;border:0;font:inherit;color:var(--navy2);text-decoration:underline;cursor:pointer;font-weight:700}
+  .btn-texto{background:none;border:0;font:inherit;font-size:13px;color:var(--suave);cursor:pointer;width:100%;margin-top:10px;padding:6px}
+  /* janela dos documentos legais */
+  .janela{position:fixed;inset:0;z-index:50;background:rgba(5,15,35,.6);display:none;align-items:flex-end;justify-content:center}
+  .janela.show{display:flex}
+  .janela .folha{background:#fff;width:100%;max-width:760px;max-height:92vh;border-radius:24px 24px 0 0;display:flex;flex-direction:column}
+  .janela .topo{display:flex;align-items:center;justify-content:space-between;padding:16px 20px;border-bottom:1px solid var(--linha)}
+  .janela .topo h2{font-size:17px;font-weight:800;color:var(--navy)}
+  .janela .topo button{width:36px;height:36px;border-radius:10px;border:0;background:#EEF2F9;font-size:18px;cursor:pointer;color:var(--navy)}
+  .janela .corpo{overflow-y:auto;padding:18px 20px calc(24px + env(safe-area-inset-bottom));font-size:13.5px;line-height:1.6;color:#2A3A55}
+  .doc h3{font-size:14.5px;color:var(--navy);margin:16px 0 6px}
+  .doc h3:first-child{margin-top:0}
+  .doc p{margin-bottom:8px}
+  .doc ul{margin:0 0 8px 18px}
+  .doc li{margin-bottom:4px}
+  .doc .destaque{background:#FFF7DD;border-left:4px solid var(--amarelo);padding:10px 12px;border-radius:8px}
+  .doc table{width:100%;border-collapse:collapse;font-size:12.5px;margin-bottom:8px}
+  .doc th,.doc td{border:1px solid var(--linha);padding:6px 8px;text-align:left;vertical-align:top}
+  .doc th{background:#F4F7FC}
+  .doc code{background:#EEF2F9;padding:1px 5px;border-radius:5px}
+  .doc .rodape{font-size:12px;color:var(--suave);margin-top:14px}
+  /* aviso de cookies */
+  .aviso-cookies{position:fixed;left:12px;right:12px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:40;background:#fff;border-radius:16px;padding:14px;box-shadow:0 10px 30px rgba(11,37,80,.25);display:none;gap:12px;font-size:13px;line-height:1.45;max-width:416px;margin:0 auto}
+  .aviso-cookies.show{display:flex}
+  .aviso-cookies .acoes{display:flex;gap:10px;margin-top:8px;align-items:center}
+  .aviso-cookies .acoes .btn{width:auto;padding:8px 16px;font-size:13px;box-shadow:none}
+  /* instalar */
+  .passos{counter-reset:p;list-style:none;margin:0}
+  .passos li{counter-increment:p;position:relative;padding:0 0 10px 30px;font-size:13.5px;line-height:1.45}
+  .passos li:before{content:counter(p);position:absolute;left:0;top:0;width:21px;height:21px;border-radius:50%;background:var(--navy);color:#fff;font-size:11.5px;font-weight:800;display:grid;place-items:center}
+  .card.destaque{outline:2px solid var(--amarelo)}
+  .qr{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+  .qr img{width:150px;height:150px;border-radius:12px;border:1px solid var(--linha);image-rendering:pixelated;background:#fff}
+  .qr code{display:block;word-break:break-all;background:#EEF2F9;padding:6px 8px;border-radius:8px;font-size:12px;margin-top:6px}
+  .aviso{background:#FFF3D6;color:#7A4A00;border-radius:12px;padding:10px 12px;font-size:12.5px;line-height:1.5;margin-top:10px}
+  .ok-msg{background:#E5F5EC;color:#1E7F47;border-radius:12px;padding:10px 12px;font-size:13px;font-weight:700}
+  /* painel de usuários */
+  .usuario-item{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--linha);font-size:13.5px;flex-wrap:wrap}
+  .usuario-item:first-child{border-top:0}
+  .usuario-item .quem{flex:1;min-width:150px}
+  .usuario-item .quem small{display:block;color:var(--suave);font-size:12px;word-break:break-all}
+  .usuario-item .acoes-u{display:flex;gap:6px}
+  .usuario-item button{border:1.5px solid var(--linha);background:#fff;border-radius:10px;padding:6px 10px;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;color:var(--navy)}
+  .usuario-item button.remover{color:var(--perigo);border-color:#F3C3BA}
+  .etiqueta{font-size:10.5px;font-weight:800;background:#FFF3D6;color:#7A4A00;padding:2px 7px;border-radius:99px;margin-left:6px;vertical-align:middle}
+
+  /* ================= COMPUTADOR: menu lateral e conteúdo em 2 colunas ================= */
+  @media (min-width: 900px){
+    body{background:var(--fundo)}
+    .app{max-width:1240px;display:grid;grid-template-columns:230px 1fr;grid-template-rows:auto 1fr;padding-bottom:0;overflow:visible}
+    nav{grid-column:1;grid-row:1 / 3;position:sticky;top:0;align-self:start;height:100vh;max-width:none;width:auto;
+        display:flex;flex-direction:column;justify-content:flex-start;gap:4px;padding:22px 14px;border-top:0;border-right:1px solid var(--linha);bottom:auto}
+    nav .nav-marca{display:flex;align-items:center;gap:10px;margin:0 6px 22px}
+    nav .nav-marca .logo{width:38px;height:38px;border-radius:12px}
+    nav .nav-marca b{font-size:17px;color:var(--navy);font-weight:800}
+    nav .nav-marca b span{color:#C99600}
+    nav button{flex-direction:row;justify-content:flex-start;gap:12px;font-size:14px;padding:12px 14px;border-radius:12px}
+    nav button.ativo{background:#EEF2F9}
+    nav button:hover{background:#F4F7FC}
+    nav svg{width:21px;height:21px}
+    header{grid-column:2;border-radius:0 0 28px 28px;margin:0 24px;padding:22px 28px 52px}
+    header .marca .logo,header .marca .div,header .marca h1{display:none}
+    main{grid-column:2;padding:0 40px 40px;margin-top:-34px}
+    #t-inicio.ativa{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}
+    #t-inicio.ativa > *{margin:0}
+    #t-inicio .grid2,#t-inicio .card-grafico{grid-column:1 / -1}
+    #t-graficos.ativa .lado{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+    #t-graficos .card{margin:0}
+    canvas{height:240px}
+    #miniGraf{height:170px}
+    #t-alertas.ativa,#t-ajustes.ativa,#t-instalar.ativa{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}
+    #t-alertas.ativa > *,#t-ajustes.ativa > *,#t-instalar.ativa > *{margin:0}
+    .largo{grid-column:1 / -1}
+    .aviso-cookies{left:auto;right:24px;bottom:24px;max-width:380px}
+    .janela{align-items:center;padding:24px}
+    .janela .folha{border-radius:24px}
+  }
 </style>
 </head>
 <body>
 <div class="app">
   <header>
     <div class="marca">
-      <div class="logo">☀︎</div>
+      <div class="logo" aria-hidden="true">☀︎</div>
       <div class="div"></div>
       <h1>Clima<span>Lab</span></h1>
+      <button class="btn-instalar" id="btnInstalarTopo" data-acao="instalar" type="button">⬇ Instalar</button>
       <div class="status" id="status"><i></i><span>conectando…</span></div>
     </div>
     <div class="ola">
@@ -145,10 +255,10 @@
         </div>
       </div>
 
-      <button class="btn" style="margin-bottom:14px" onclick="ir('ajustes')">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
-        Alterar período de leitura
-      </button>
+      <div class="card card-grafico">
+        <div class="titulo"><h3>Últimas 24 horas</h3><button class="link" data-acao="ir:graficos" type="button">Ver gráficos ›</button></div>
+        <canvas id="miniGraf"></canvas>
+      </div>
 
       <div class="card">
         <div class="titulo"><h3>Sensores por altura</h3><span class="selo" id="seloSensores">--</span></div>
@@ -157,11 +267,10 @@
           <div id="sMeio"><small>Meio</small><b>--</b><span>--</span></div>
           <div id="sBase"><small>Base</small><b>--</b><span>--</span></div>
         </div>
-      </div>
-
-      <div class="card">
-        <div class="titulo"><h3>Últimas 24 horas</h3><a onclick="ir('graficos')">Ver gráficos ›</a></div>
-        <canvas id="miniGraf" style="height:120px"></canvas>
+        <button class="btn" style="margin-top:14px" data-acao="ir:ajustes" type="button">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+          Alterar período de leitura
+        </button>
       </div>
 
       <div class="card">
@@ -176,42 +285,46 @@
     <!-- ============ GRÁFICOS ============ -->
     <section class="tela" id="t-graficos">
       <div class="abas" id="abasPeriodo">
-        <button class="ativo" data-p="dia">Dia</button>
-        <button data-p="semana">Semana</button>
-        <button data-p="mes">Mês</button>
+        <button class="ativo" data-p="dia" type="button">Dia</button>
+        <button data-p="semana" type="button">Semana</button>
+        <button data-p="mes" type="button">Mês</button>
       </div>
-      <div class="card">
-        <div class="titulo"><h3>🌡️ Temperatura (°C)</h3></div>
-        <canvas id="gTemp"></canvas>
-        <div class="resumo"><div><small>Mínima</small><b id="rTmin">--</b></div><div><small>Média</small><b id="rTmed">--</b></div><div><small>Máxima</small><b id="rTmax">--</b></div></div>
-      </div>
-      <div class="card">
-        <div class="titulo"><h3>💧 Umidade (%)</h3></div>
-        <canvas id="gUmid"></canvas>
-        <div class="resumo"><div><small>Mínima</small><b id="rUmin">--</b></div><div><small>Média</small><b id="rUmed">--</b></div><div><small>Máxima</small><b id="rUmax">--</b></div></div>
+      <div class="lado">
+        <div class="card">
+          <div class="titulo"><h3>🌡️ Temperatura (°C)</h3></div>
+          <canvas id="gTemp"></canvas>
+          <div class="resumo"><div><small>Mínima</small><b id="rTmin">--</b></div><div><small>Média</small><b id="rTmed">--</b></div><div><small>Máxima</small><b id="rTmax">--</b></div></div>
+        </div>
+        <div class="card">
+          <div class="titulo"><h3>💧 Umidade (%)</h3></div>
+          <canvas id="gUmid"></canvas>
+          <div class="resumo"><div><small>Mínima</small><b id="rUmin">--</b></div><div><small>Média</small><b id="rUmed">--</b></div><div><small>Máxima</small><b id="rUmax">--</b></div></div>
+        </div>
       </div>
     </section>
 
     <!-- ============ ALERTAS ============ -->
     <section class="tela" id="t-alertas">
-      <div class="card">
-        <div class="titulo"><h3>Avisar quando…</h3>
-          <label class="switch"><input type="checkbox" id="aAtivo"><i></i></label></div>
-        <label class="campo"><span>Temperatura acima de</span><div class="num"><input type="number" id="aTmax" step="0.5"> °C</div></label>
-        <label class="campo"><span>Temperatura abaixo de</span><div class="num"><input type="number" id="aTmin" step="0.5"> °C</div></label>
-        <label class="campo"><span>Umidade abaixo de<small>Seca em Cuiabá: atenção abaixo de 30%</small></span><div class="num"><input type="number" id="aUmin"> %</div></label>
-        <label class="campo"><span>Umidade acima de<small>Risco de fungos na lavoura</small></span><div class="num"><input type="number" id="aUmax"> %</div></label>
-      </div>
-      <div class="card">
-        <div class="titulo"><h3>Notificação push no celular</h3></div>
-        <p class="dica">Instale o app gratuito <b>ntfy</b> (Android/iOS), toque em “+” e assine o mesmo tópico abaixo (use um nome difícil de adivinhar). O servidor envia o push mesmo com este app fechado.</p>
-        <input type="text" id="aTopico" placeholder="ex.: climalab-gabriel-2026">
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px">
-          <button class="btn sec" onclick="testarPush()">Testar push</button>
-          <button class="btn sec" onclick="permitirNotif()">Avisos no navegador</button>
+      <div>
+        <div class="card">
+          <div class="titulo"><h3>Avisar quando…</h3>
+            <label class="switch"><input type="checkbox" id="aAtivo" aria-label="Ativar alertas"><i></i></label></div>
+          <label class="campo"><span>Temperatura acima de</span><div class="num"><input type="number" id="aTmax" step="0.5"> °C</div></label>
+          <label class="campo"><span>Temperatura abaixo de</span><div class="num"><input type="number" id="aTmin" step="0.5"> °C</div></label>
+          <label class="campo"><span>Umidade abaixo de<small>Seca em Cuiabá: atenção abaixo de 30%</small></span><div class="num"><input type="number" id="aUmin"> %</div></label>
+          <label class="campo"><span>Umidade acima de<small>Risco de fungos na lavoura</small></span><div class="num"><input type="number" id="aUmax"> %</div></label>
         </div>
+        <div class="card">
+          <div class="titulo"><h3>Notificação push no celular</h3></div>
+          <p class="dica">Instale o app gratuito <b>ntfy</b> (Android/iOS), toque em “+” e assine o mesmo tópico abaixo. Use um nome difícil de adivinhar: quem souber o tópico também vê os avisos. O servidor envia o push mesmo com este app fechado.</p>
+          <input type="text" id="aTopico" placeholder="ex.: climalab-estacao-8472xk">
+          <div class="duas">
+            <button class="btn sec" data-acao="testarPush" type="button">Testar push</button>
+            <button class="btn sec" data-acao="permitirNotif" type="button">Avisos no navegador</button>
+          </div>
+        </div>
+        <button class="btn" data-acao="salvarAlertas" type="button">💾 Salvar alertas</button>
       </div>
-      <button class="btn" onclick="salvarAlertas()">💾 Salvar alertas</button>
       <div class="card" style="margin-top:14px">
         <div class="titulo"><h3>Alertas recentes</h3></div>
         <div id="listaAlertas"><div class="vazio">Nenhum alerta ainda</div></div>
@@ -224,310 +337,337 @@
         <div class="titulo"><h3>Período de leitura do Arduino</h3></div>
         <p class="dica" style="margin:0 0 12px">De quanto em quanto tempo a estação mede e envia a média de temperatura e umidade.</p>
         <div class="chips" id="chipsIntervalo">
-          <button class="chip" data-s="30">30 s</button>
-          <button class="chip" data-s="60">1 min</button>
-          <button class="chip" data-s="300">5 min</button>
-          <button class="chip" data-s="900">15 min</button>
-          <button class="chip" data-s="1800">30 min</button>
-          <button class="chip" data-s="3600">1 hora</button>
+          <button class="chip" data-s="30" type="button">30 s</button>
+          <button class="chip" data-s="60" type="button">1 min</button>
+          <button class="chip" data-s="300" type="button">5 min</button>
+          <button class="chip" data-s="900" type="button">15 min</button>
+          <button class="chip" data-s="1800" type="button">30 min</button>
+          <button class="chip" data-s="3600" type="button">1 hora</button>
         </div>
-        <label class="campo" style="margin-top:8px;border-top:1px solid var(--linha)"><span>Personalizado<small>em segundos (mín. 15)</small></span><div class="num"><input type="number" id="intervaloCustom" min="15"> s</div></label>
-        <button class="btn" style="margin-top:6px" onclick="salvarIntervalo()">Aplicar período</button>
+        <label class="campo com-linha"><span>Personalizado<small>em segundos (mín. 15)</small></span><div class="num"><input type="number" id="intervaloCustom" min="15"> s</div></label>
+        <button class="btn" style="margin-top:6px" data-acao="salvarIntervalo" type="button">Aplicar período</button>
         <p class="dica">O Arduino recebe o novo período junto com a resposta da próxima leitura.</p>
       </div>
+
+      <div class="card">
+        <div class="titulo"><h3>Instalar o app</h3></div>
+        <p class="dica" style="margin:0 0 12px">Tenha o ClimaLab com ícone na tela inicial do celular ou como programa no computador.</p>
+        <button class="btn sec" data-acao="ir:instalar" type="button">⬇ Baixar / instalar o ClimaLab</button>
+      </div>
+
+      <div class="card">
+        <div class="titulo"><h3>Dados da estação</h3></div>
+        <p class="dica" style="margin:0 0 12px">Baixe todas as leituras guardadas (últimos 31 dias) em planilha para abrir no Excel.</p>
+        <button class="btn sec" data-acao="baixarCSV" type="button">📊 Exportar leituras (CSV)</button>
+      </div>
+
       <div class="card">
         <div class="titulo"><h3>Sobre</h3></div>
         <div class="linha-info"><span>Projeto</span><b>Estação em escala reduzida</b></div>
         <div class="linha-info"><span>Hardware</span><b>UNO + ESP-01 + 3× DHT22</b></div>
         <div class="linha-info"><span>Modo</span><b id="iModo">--</b></div>
       </div>
+
       <div class="card">
         <div class="titulo"><h3>Conta</h3></div>
         <div class="linha-info"><span>Usuário</span><b id="iUsuario">--</b></div>
-        <button class="btn sec" style="margin-top:8px" onclick="sair()">Sair</button>
+        <div class="linha-info"><span>E-mail (recuperar senha)</span><b id="iEmail" style="word-break:break-all;text-align:right">--</b></div>
+        <form id="formSenha" style="margin-top:6px">
+          <input class="texto" type="password" id="senhaAtual" placeholder="Senha atual" autocomplete="current-password" required maxlength="200">
+          <input class="texto" type="password" id="senhaNova" placeholder="Nova senha (mínimo 8 caracteres)" autocomplete="new-password" required minlength="8" maxlength="200">
+          <button class="btn sec" style="margin-top:10px" type="submit">Trocar senha</button>
+        </form>
+        <button class="btn sec" style="margin-top:8px" data-acao="sair" type="button">Sair</button>
+      </div>
+
+      <!-- Painel do ADMINISTRADOR: só aparece para quem foi criado no servidor (setup.js) -->
+      <div class="card largo" id="cardAdmin" hidden>
+        <div class="titulo"><h3>👤 Usuários (administrador)</h3><span class="selo" id="seloEmail">--</span></div>
+        <p class="dica" style="margin:0 0 10px">Só você vê este painel. O e-mail de cada pessoa é para onde vai o código de "Esqueci minha senha".</p>
+        <div id="listaUsuarios"></div>
+        <form id="formNovoUsuario" style="margin-top:14px;border-top:1px solid var(--linha);padding-top:12px">
+          <b style="font-size:14px;color:var(--navy)">Criar nova conta</b>
+          <input class="texto" id="nuUsuario" placeholder="Usuário (ex.: maria.silva)" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="32" required>
+          <input class="texto" id="nuEmail" type="email" placeholder="E-mail da pessoa" autocomplete="off" maxlength="120" required>
+          <input class="texto" id="nuSenha" type="password" placeholder="Senha inicial (mínimo 8 caracteres)" autocomplete="new-password" minlength="8" maxlength="200" required>
+          <p class="dica">Passe a senha inicial para a pessoa. Ela pode trocar depois, em Ajustes → Conta.</p>
+          <button class="btn" style="margin-top:10px" type="submit">➕ Criar conta</button>
+        </form>
+        <button class="btn sec" style="margin-top:10px" data-acao="emailTeste" type="button">✉️ Enviar e-mail de teste para mim</button>
+        <p class="dica" id="dicaEmail" hidden>O envio de e-mails ainda não foi configurado. No servidor, rode: <code>sudo docker compose run --rm climalab node setup.js --email</code></p>
+      </div>
+
+      <div class="card">
+        <div class="titulo"><h3>Privacidade e seus direitos (LGPD)</h3></div>
+        <p class="dica" style="margin:0 0 12px">Veja o que o ClimaLab guarda sobre você e baixe uma cópia.</p>
+        <button class="btn sec" data-acao="baixarDados" type="button">📄 Baixar meus dados</button>
+        <div class="legais" style="justify-content:flex-start">
+          <button data-acao="doc:termos" type="button">Termos de Uso</button>
+          <button data-acao="doc:privacidade" type="button">Política de Privacidade</button>
+          <button data-acao="doc:cookies" type="button">Política de Cookies</button>
+        </div>
+        <div style="border-top:1px solid var(--linha);margin-top:14px;padding-top:14px">
+          <b style="color:var(--perigo);font-size:14px">Excluir minha conta</b>
+          <p class="dica" style="margin:4px 0 10px">Apaga na hora o seu usuário, o seu aceite dos termos e as suas sessões. As leituras da estação continuam, porque pertencem à estação e não à sua conta. <b>Não dá para desfazer.</b></p>
+          <button class="btn-contorno" id="btnQueroExcluir" data-acao="mostrarExclusao" type="button">Quero excluir minha conta</button>
+          <form id="formExcluir" hidden>
+            <input class="texto" type="password" id="senhaExcluir" placeholder="Digite sua senha para confirmar" autocomplete="current-password" required maxlength="200">
+            <div class="duas">
+              <button class="btn perigo" type="submit">Excluir definitivamente</button>
+              <button class="btn sec" data-acao="cancelarExclusao" type="button">Cancelar</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ INSTALAR / BAIXAR O APP ============ -->
+    <section class="tela" id="t-instalar">
+      <div class="card largo">
+        <div class="titulo"><h3>Instalar o ClimaLab</h3></div>
+        <p class="dica" style="margin:0 0 12px">Instalado, ele ganha ícone na tela inicial, abre em tela cheia e recebe as atualizações sozinho, sem loja de aplicativos.</p>
+        <div id="instalarEstado"></div>
+      </div>
+      <div class="card" id="passosAndroid">
+        <div class="titulo"><h3>📱 Android</h3></div>
+        <ol class="passos">
+          <li>Abra o ClimaLab no <b>Chrome</b>.</li>
+          <li>Toque em <b>Instalar</b> (no topo) ou no menu <b>⋮</b> → <b>Instalar app</b>.</li>
+          <li>Confirme. O ícone aparece na tela inicial.</li>
+        </ol>
+      </div>
+      <div class="card" id="passosIOS">
+        <div class="titulo"><h3>📱 iPhone / iPad</h3></div>
+        <ol class="passos">
+          <li>Abra o ClimaLab no <b>Safari</b>.</li>
+          <li>Toque em <b>Compartilhar</b> (quadrado com seta para cima).</li>
+          <li>Escolha <b>Adicionar à Tela de Início</b> e toque em <b>Adicionar</b>.</li>
+        </ol>
+      </div>
+      <div class="card" id="passosPC">
+        <div class="titulo"><h3>💻 Computador</h3></div>
+        <ol class="passos">
+          <li>Abra o ClimaLab no <b>Chrome</b> ou no <b>Edge</b>.</li>
+          <li>Clique em <b>Instalar</b> (no topo) ou no ícone de instalar na barra de endereço.</li>
+          <li>Ele ganha atalho na Área de Trabalho e no Menu Iniciar e abre em janela própria.</li>
+        </ol>
+      </div>
+      <div class="card">
+        <div class="titulo"><h3>Abrir no celular</h3></div>
+        <div class="qr">
+          <img id="qrImg" alt="QR Code com o endereço do ClimaLab">
+          <div style="flex:1;min-width:160px">
+            <p class="dica" style="margin:0">Aponte a câmera do celular para o código. Ele abre este mesmo endereço, e aí é só seguir os passos do seu aparelho.</p>
+            <code id="qrEndereco"></code>
+          </div>
+        </div>
       </div>
     </section>
   </main>
 
   <nav>
-    <button class="ativo" data-t="inicio"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3 2 11h3v9h5v-6h4v6h5v-9h3z"/></svg>Início</button>
-    <button data-t="graficos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m7 15 4-5 4 3 5-7"/></svg>Gráficos</button>
-    <button data-t="alertas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>Alertas</button>
-    <button data-t="ajustes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Ajustes</button>
+    <div class="nav-marca"><div class="logo" aria-hidden="true">☀︎</div><b>Clima<span>Lab</span></b></div>
+    <button class="ativo" data-t="inicio" type="button"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3 2 11h3v9h5v-6h4v6h5v-9h3z"/></svg>Início</button>
+    <button data-t="graficos" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m7 15 4-5 4 3 5-7"/></svg>Gráficos</button>
+    <button data-t="alertas" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>Alertas</button>
+    <button data-t="ajustes" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Ajustes</button>
   </nav>
-  <div class="toast" id="toast"></div>
+  <div class="toast" id="toast" role="status"></div>
 </div>
 
+<!-- ============ LOGIN ============ -->
 <div class="login" id="login">
   <form id="formLogin" autocomplete="on">
     <div class="marca">
-      <div class="logo">☀︎</div>
-      <div class="div" style="background:var(--linha)"></div>
+      <div class="logo" aria-hidden="true">☀︎</div>
+      <div class="div"></div>
       <h1>Clima<span>Lab</span></h1>
     </div>
-    <h2 style="font-size:20px;font-weight:800;color:var(--navy)">Entrar</h2>
-    <label for="lUsuario">Usuário</label>
-    <input id="lUsuario" name="username" autocomplete="username" required>
-    <label for="lSenha">Senha</label>
-    <input id="lSenha" name="password" type="password" autocomplete="current-password" required>
+    <h2>Entrar</h2>
+    <label class="rotulo" for="lUsuario">E-mail ou usuário</label>
+    <input id="lUsuario" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="254" required>
+    <label class="rotulo" for="lSenha">Senha</label>
+    <input id="lSenha" name="password" type="password" autocomplete="current-password" maxlength="200" required>
     <div class="erro" id="lErro" role="alert"></div>
     <button class="btn" type="submit">Entrar</button>
-    <p class="rod">Estação meteorológica em escala reduzida</p>
+    <button class="btn-texto" data-acao="telaSenha:esqueci" type="button" style="color:var(--navy2);font-weight:700">Esqueci minha senha</button>
+    <p class="rod">Acesso somente para usuários cadastrados. Ao entrar, você concorda com os documentos abaixo.</p>
+    <div class="legais">
+      <button data-acao="doc:termos" type="button">Termos de Uso</button>
+      <button data-acao="doc:privacidade" type="button">Privacidade</button>
+      <button data-acao="doc:cookies" type="button">Cookies</button>
+    </div>
+  </form>
+
+  <!-- Esqueci minha senha: passo 1, pedir o código por e-mail -->
+  <form id="formEsqueci" hidden>
+    <div class="marca"><div class="logo" aria-hidden="true">☀︎</div><div class="div"></div><h1>Clima<span>Lab</span></h1></div>
+    <h2>Esqueci minha senha</h2>
+    <p class="dica">Digite seu usuário ou o e-mail cadastrado. Vamos mandar um <b>código</b> para o e-mail da sua conta.</p>
+    <label class="rotulo" for="eId">Usuário ou e-mail</label>
+    <input id="eId" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="120" required>
+    <div class="erro" id="eErro" role="alert"></div>
+    <button class="btn" type="submit">Enviar código</button>
+    <button class="btn-texto" data-acao="telaSenha:redefinir" type="button" style="color:var(--navy2);font-weight:700">Já tenho um código</button>
+    <button class="btn-texto" data-acao="telaSenha:login" type="button">‹ Voltar para o login</button>
+  </form>
+
+  <!-- Esqueci minha senha: passo 2, digitar o código e a nova senha -->
+  <form id="formRedefinir" hidden>
+    <div class="marca"><div class="logo" aria-hidden="true">☀︎</div><div class="div"></div><h1>Clima<span>Lab</span></h1></div>
+    <h2>Criar nova senha</h2>
+    <p class="dica" id="rDica">Digite o código que chegou no seu e-mail. Ele vale por 30 minutos.</p>
+    <label class="rotulo" for="rId">Usuário ou e-mail</label>
+    <input id="rId" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="120" required>
+    <label class="rotulo" for="rCodigo">Código do e-mail</label>
+    <input id="rCodigo" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="12" placeholder="ABCD-EFGH" required style="letter-spacing:2px;font-weight:700;text-transform:uppercase">
+    <label class="rotulo" for="rNova">Nova senha</label>
+    <input id="rNova" type="password" autocomplete="new-password" minlength="8" maxlength="200" placeholder="mínimo 8 caracteres" required>
+    <label class="rotulo" for="rConf">Repita a nova senha</label>
+    <input id="rConf" type="password" autocomplete="new-password" minlength="8" maxlength="200" required>
+    <div class="erro" id="rErro" role="alert"></div>
+    <button class="btn" type="submit">Salvar nova senha</button>
+    <button class="btn-texto" data-acao="telaSenha:esqueci" type="button">Não recebi: pedir outro código</button>
+    <button class="btn-texto" data-acao="telaSenha:login" type="button">‹ Voltar para o login</button>
   </form>
 </div>
 
-<script>
-/* =========================================================
-   ClimaLab — app web
-   Fala com o servidor caseiro (server.js) pela API /api/*.
-   Se o servidor não responder, entra em MODO DEMONSTRAÇÃO
-   com dados simulados (útil para apresentar o protótipo).
-   ========================================================= */
-let DEMO = false, config = null, periodo = 'dia', ultimoTs = 0, alertaLocal = {};
-const $ = id => document.getElementById(id);
+<!-- ============ ACEITE DOS TERMOS (1º acesso ou quando os textos mudam) ============ -->
+<div class="login" id="telaAceite">
+  <div class="caixa">
+    <div class="marca">
+      <div class="logo" aria-hidden="true">☀︎</div>
+      <div class="div"></div>
+      <h1>Clima<span>Lab</span></h1>
+    </div>
+    <h2>Antes de continuar</h2>
+    <p class="dica">Para usar o ClimaLab, leia e aceite os documentos abaixo. Isso é exigido pela Lei Geral de Proteção de Dados (LGPD, Lei 13.709/2018).</p>
+    <label class="marcar">
+      <input type="checkbox" id="chkAceite">
+      <span>Li e aceito os <button data-acao="doc:termos" type="button">Termos de Uso</button> e a <button data-acao="doc:privacidade" type="button">Política de Privacidade</button>.</span>
+    </label>
+    <div class="erro" id="aceiteErro" role="alert" style="color:var(--perigo);font-size:13px;font-weight:600;min-height:18px"></div>
+    <button class="btn" id="btnAceitar" data-acao="aceitar" type="button" disabled>Aceitar e continuar</button>
+    <button class="btn-texto" data-acao="sair" type="button">Não aceito, sair</button>
+  </div>
+</div>
 
-// ---------- Modo demonstração (dados simulados de Cuiabá) ----------
-const demo = (() => {
-  const cfg = { intervalo: 60, alertas: { ativo: true, tempMax: 38, tempMin: 15, umidMin: 30, umidMax: 85, ntfyTopico: '' } };
-  const clima = ts => {
-    const d = new Date(ts), h = d.getHours() + d.getMinutes() / 60;
-    const dia = Math.floor(ts / 864e5);
-    const base = 27 + 3 * Math.sin(dia * 1.7) ;
-    const t = base + 6 * Math.sin((h - 9) / 24 * 2 * Math.PI) + Math.sin(ts / 9e5) * .6;
-    const u = Math.max(18, Math.min(92, 62 - (t - 27) * 3.2 + Math.cos(dia) * 6));
-    return { t: +t.toFixed(1), u: +u.toFixed(1) };
-  };
-  const hist = p => {
-    const op = { dia: [864e5, 18e5], semana: [6048e5, 108e5], mes: [2592e6, 864e5] }[p];
-    const out = []; const ag = Date.now();
-    for (let ts = Math.floor((ag - op[0]) / op[1]) * op[1]; ts <= ag; ts += op[1]) {
-      const c = clima(ts + op[1] / 2); let mn = c.t, mx = c.t;
-      if (p === 'mes') { mn = clima(ts + 6 * 36e5).t; mx = clima(ts + 15 * 36e5).t; c.t = +((mn + mx) / 2).toFixed(1); }
-      out.push({ ts, ...c, tMin: mn, tMax: mx });
-    }
-    return out;
-  };
-  return {
-    atual: () => { const c = clima(Date.now());
-      return { usuario: 'demonstração', ultima: { ts: Date.now(), ...c, sd: true, s: [{ t: +(c.t + .5).toFixed(1), u: +(c.u + 2).toFixed(1) }, c, { t: +(c.t - .5).toFixed(1), u: +(c.u - 1).toFixed(1) }] }, online: true, config: cfg, alertas: [] }; },
-    historico: hist,
-    salvar: n => { if (n.intervalo) cfg.intervalo = n.intervalo; if (n.alertas) Object.assign(cfg.alertas, n.alertas); return cfg; }
-  };
-})();
+<!-- ============ JANELA DOS DOCUMENTOS ============ -->
+<div class="janela" id="janelaDoc" role="dialog" aria-modal="true" aria-labelledby="docTitulo">
+  <div class="folha">
+    <div class="topo"><h2 id="docTitulo"></h2><button data-acao="fecharDoc" type="button" aria-label="Fechar">✕</button></div>
+    <div class="corpo doc" id="docCorpo"></div>
+  </div>
+</div>
 
-// ---------- API ----------
-async function api(caminho, opcoes) {
-  if (DEMO) {
-    if (caminho === '/api/atual') return demo.atual();
-    if (caminho.startsWith('/api/historico')) return demo.historico(new URL(caminho, location.href).searchParams.get('periodo'));
-    if (caminho === '/api/config') return demo.salvar(JSON.parse(opcoes.body));
-    return { ok: true };
-  }
-  const r = await fetch(caminho, { credentials: 'same-origin', ...opcoes });
-  if (r.status === 401 && caminho !== '/api/login') { mostrarLogin(); throw new Error('login'); }
-  const dados = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(dados.erro || 'Erro ' + r.status);
-  return dados;
-}
-const postJSON = (caminho, corpo) => api(caminho, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo || {}) });
+<!-- ============ AVISO DE COOKIES ============ -->
+<div class="aviso-cookies" id="avisoCookies" role="region" aria-label="Aviso de cookies">
+  <div style="font-size:22px" aria-hidden="true">🍪</div>
+  <div>
+    Usamos <b>apenas cookies essenciais</b>, para manter você conectado e o app funcionando. Nada de publicidade ou rastreamento.
+    <div class="acoes">
+      <button class="btn" data-acao="cookiesOk" type="button">Entendi</button>
+      <button class="link" data-acao="doc:cookies" type="button">Saiba mais</button>
+    </div>
+  </div>
+</div>
 
-// ---------- Login ----------
-let timerAtual = null;
-function mostrarLogin() { $('login').classList.add('show'); clearInterval(timerAtual); timerAtual = null; setTimeout(() => $('lUsuario').focus(), 50); }
-$('formLogin').onsubmit = async e => {
-  e.preventDefault(); $('lErro').textContent = '';
-  try {
-    await postJSON('/api/login', { usuario: $('lUsuario').value.trim(), senha: $('lSenha').value });
-    $('lSenha').value = ''; $('login').classList.remove('show'); iniciar();
-  } catch (err) { $('lErro').textContent = err.message; }
-};
-async function sair() {
-  if (DEMO) return toast('Modo demonstração');
-  try { await postJSON('/api/logout'); } catch {}
-  mostrarLogin();
-}
+<!-- ============ TEXTOS LEGAIS (LGPD) ============
+     Modelo de partida. Os dados do responsável ficam em RESPONSAVEL, no início do app.js. -->
+<template id="doc-termos">
+  <h3>1. Aceitação</h3>
+  <p>Ao entrar no ClimaLab você concorda com estes Termos de Uso e com a Política de Privacidade. Se não concordar, não utilize o app.</p>
+  <h3>2. O que é o ClimaLab</h3>
+  <p>Plataforma de monitoramento de temperatura e umidade do ar, criada no projeto de Iniciação Científica <i>"Construção e Calibração de Evaporímetro Automatizado"</i> e mantida por <b data-resp="nome"></b>. Ela recebe as leituras de uma estação meteorológica em escala reduzida (Arduino e sensores DHT22) e as mostra em tempo real, em gráficos e em alertas. O acesso é <b>somente para usuários cadastrados</b> pelo responsável.</p>
+  <h3>3. Finalidade e limites</h3>
+  <p class="destaque">O ClimaLab é um <b>protótipo de pesquisa e apoio à decisão</b>. As leituras podem ter erros de calibração, falhas de sensor ou atrasos de rede, e os alertas podem não chegar (por exemplo, sem internet ou com o servidor desligado). Não use o ClimaLab como única fonte para decisões críticas de irrigação, manejo, segurança de pessoas e animais ou armazenamento. Confirme sempre com outras fontes, como estações oficiais, o INMET e um profissional agrônomo.</p>
+  <h3>4. Sua conta</h3>
+  <p>A conta é pessoal e intransferível. Guarde sua senha em segredo: tudo o que for feito com ela é sua responsabilidade. Avise o responsável se suspeitar de uso indevido.</p>
+  <h3>5. Uso permitido</h3>
+  <p>É proibido tentar invadir o app, o servidor ou a estação, acessar contas de outras pessoas, enviar leituras falsas, sobrecarregar o serviço ou usá-lo para qualquer fim ilegal.</p>
+  <h3>6. Disponibilidade</h3>
+  <p>O ClimaLab roda em um servidor próprio e é oferecido gratuitamente, "no estado em que se encontra". Ele pode ficar fora do ar, mudar ou ser encerrado a qualquer momento.</p>
+  <h3>7. Responsabilidade</h3>
+  <p>Na máxima extensão permitida pela lei, o responsável não responde por perdas na lavoura, na criação ou em bens decorrentes de leituras incorretas, alertas não recebidos ou indisponibilidade do serviço.</p>
+  <h3>8. Propriedade intelectual</h3>
+  <p>O código, o nome e a identidade visual do ClimaLab pertencem aos seus autores. A fonte Plus Jakarta Sans é usada sob a licença SIL Open Font License, e o gerador de QR Code sob a licença MIT.</p>
+  <h3>9. Encerramento</h3>
+  <p>Você pode excluir sua conta a qualquer momento em <b>Ajustes → Excluir minha conta</b>. O responsável pode suspender contas que violem estes Termos.</p>
+  <h3>10. Alterações e lei aplicável</h3>
+  <p>Estes Termos podem mudar. Nesse caso, você será avisado e precisará aceitar a nova versão no próximo acesso. Aplicam-se as leis do Brasil, e fica eleito o foro do domicílio do usuário.</p>
+  <p class="rodape">Versão de <span data-resp="data"></span>.</p>
+</template>
 
-// ---------- Utilidades ----------
-const fmtHora = ts => new Date(ts).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-const fmtIntervalo = s => s < 60 ? `${s} s` : s < 3600 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(s % 3600 ? 1 : 0)} h`;
-function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove('show'), 3200); }
-function saudacao() { const h = new Date().getHours(); $('saud').textContent = h < 12 ? 'Bom dia!' : h < 18 ? 'Boa tarde!' : 'Boa noite!'; }
+<template id="doc-privacidade">
+  <h3>1. Quem cuida dos seus dados</h3>
+  <p><b>Controlador:</b> <span data-resp="nome"></span> (<span data-resp="cidade"></span>).<br>
+     <b>Contato e encarregado de dados (LGPD, art. 41):</b> <span data-resp="email"></span></p>
+  <h3>2. Quais dados tratamos</h3>
+  <ul>
+    <li><b>Conta:</b> nome de usuário, e-mail (cadastrado pelo administrador) e senha, guardada apenas como hash irreversível (scrypt). Ninguém consegue ver a sua senha.</li>
+    <li><b>Recuperação de senha:</b> quando você pede, um código temporário (válido por 30 minutos), guardado apenas como hash e apagado depois do uso.</li>
+    <li><b>Aceite dos termos:</b> a versão aceita e a data e hora do aceite.</li>
+    <li><b>Sessão:</b> um cookie de login, que expira em 7 dias.</li>
+    <li><b>Configurações:</b> período de leitura, limites de alerta e o tópico do ntfy que você cadastrar.</li>
+    <li><b>Dados técnicos de segurança:</b> endereço IP e data e hora de tentativas de login, nos registros do servidor.</li>
+  </ul>
+  <p><b>Leituras da estação</b> (temperatura, umidade e estado do cartão microSD) são dados do ambiente, não de pessoas. Mesmo assim, recebem a mesma proteção.</p>
+  <p>Não coletamos documentos, localização do aparelho, contatos, fotos nem dados de pagamento. Não tratamos dados sensíveis.</p>
+  <h3>3. Para que usamos e com qual base legal</h3>
+  <ul>
+    <li><b>Login, funcionamento do app e envio do código de "Esqueci minha senha" para o seu e-mail:</b> execução do serviço que você solicitou (art. 7º, V). Seu e-mail não é usado para mais nada: nem propaganda, nem newsletter.</li>
+    <li><b>Proteger contra invasões</b> (por exemplo, bloquear depois de 5 senhas erradas): legítimo interesse e prevenção à fraude (art. 7º, IX).</li>
+    <li><b>Comprovar seu aceite:</b> cumprimento de obrigação legal (art. 7º, II, e art. 8º, § 2º).</li>
+  </ul>
+  <p>Não usamos dados para publicidade, não traçamos perfil e <b>não vendemos dados</b>.</p>
+  <h3>4. Com quem os dados podem passar</h3>
+  <ul>
+    <li><b>Google (Gmail)</b>, que entrega os e-mails de recuperação de senha: recebe o seu endereço de e-mail e o texto da mensagem com o código. Os servidores podem ficar fora do Brasil (art. 33).</li>
+    <li><b>ntfy.sh</b>, se você cadastrar um tópico de push: os alertas (por exemplo, "Temperatura alta: 39 °C") passam pelo servidor público do ntfy, que pode ficar fora do Brasil (art. 33). Quem souber o tópico consegue ler os avisos.</li>
+    <li><b>Tailscale</b>, se você acessar de fora de casa por ele: a conexão é criptografada de ponta a ponta, e a empresa só coordena a rede, sem ver o conteúdo.</li>
+    <li><b>Autoridades</b>, somente se houver ordem judicial ou obrigação legal.</li>
+  </ul>
+  <p>O app não carrega nada de terceiros: fontes, ícones e bibliotecas ficam no próprio servidor.</p>
+  <h3>5. Onde e por quanto tempo guardamos</h3>
+  <p>Em um servidor próprio, em <span data-resp="cidade"></span>, com acesso restrito ao responsável. Uma cópia de segurança das leituras também fica no cartão microSD da estação.</p>
+  <ul>
+    <li><b>Conta e aceite:</b> enquanto a conta existir. Ao excluir a conta, são apagados na hora.</li>
+    <li><b>Sessões de login:</b> até 7 dias, ou até você clicar em Sair.</li>
+    <li><b>Leituras da estação:</b> 31 dias. Depois disso, são apagadas automaticamente.</li>
+    <li><b>Registros técnicos:</b> descarte automático por rotação (poucos megabytes por serviço).</li>
+  </ul>
+  <h3>6. Segurança</h3>
+  <p>Usamos senha com hash, cookie protegido (HttpOnly, SameSite e Secure), HTTPS, bloqueio contra tentativas repetidas, um token secreto para a estação e servidor sem privilégios de administrador. Nenhum sistema é 100% seguro: se houver um incidente com risco relevante, avisaremos você e a ANPD (art. 48).</p>
+  <h3>7. Seus direitos (LGPD, art. 18)</h3>
+  <p>Você pode, de graça e a qualquer momento: confirmar o tratamento e <b>acessar</b> seus dados; <b>corrigir</b> dados; pedir anonimização, bloqueio ou eliminação; receber seus dados em arquivo (<b>portabilidade</b>); <b>revogar</b> o aceite e <b>excluir</b> sua conta; e saber com quem compartilhamos.</p>
+  <p>No próprio app, em <b>Ajustes</b>: <i>Baixar meus dados</i>, <i>Exportar leituras</i>, <i>Trocar senha</i> e <i>Excluir minha conta</i>. Para os outros pedidos, escreva para <b data-resp="email"></b>. Respondemos em até 15 dias. Você também pode reclamar à Autoridade Nacional de Proteção de Dados (ANPD), em gov.br/anpd.</p>
+  <h3>8. Menores de idade</h3>
+  <p>O ClimaLab é destinado a maiores de 18 anos ou a estudantes com autorização do responsável legal e da instituição de ensino.</p>
+  <h3>9. Cookies</h3>
+  <p>Usamos apenas o essencial. Veja a Política de Cookies.</p>
+  <h3>10. Mudanças</h3>
+  <p>Se esta política mudar, você verá a nova versão e precisará aceitá-la no próximo acesso.</p>
+  <p class="rodape">Versão de <span data-resp="data"></span>.</p>
+</template>
 
-// ---------- Gráfico (canvas, sem bibliotecas) ----------
-function grafico(canvas, dados, chave, cor, unidade, compacto) {
-  const dpr = window.devicePixelRatio || 1, W = canvas.clientWidth, H = canvas.clientHeight;
-  canvas.width = W * dpr; canvas.height = H * dpr;
-  const c = canvas.getContext('2d'); c.scale(dpr, dpr); c.clearRect(0, 0, W, H);
-  if (!dados.length) { c.fillStyle = '#8E9AB0'; c.font = '13px "Plus Jakarta Sans", sans-serif'; c.textAlign = 'center'; c.fillText('Sem dados neste período', W / 2, H / 2); return; }
-  const pad = compacto ? { l: 6, r: 6, t: 10, b: 18 } : { l: 34, r: 10, t: 12, b: 24 };
-  const vals = dados.map(d => d[chave]);
-  let mn = Math.min(...vals), mx = Math.max(...vals); const folga = Math.max(1, (mx - mn) * .15); mn -= folga; mx += folga;
-  const x = i => pad.l + (dados.length === 1 ? (W - pad.l - pad.r) / 2 : i * (W - pad.l - pad.r) / (dados.length - 1));
-  const y = v => pad.t + (1 - (v - mn) / (mx - mn)) * (H - pad.t - pad.b);
-  c.font = '10.5px "Plus Jakarta Sans", sans-serif'; c.fillStyle = '#8E9AB0'; c.strokeStyle = '#EDF1F7'; c.lineWidth = 1;
-  if (!compacto) for (let k = 0; k <= 3; k++) { const v = mn + (mx - mn) * k / 3, yy = y(v); c.beginPath(); c.moveTo(pad.l, yy); c.lineTo(W - pad.r, yy); c.stroke(); c.textAlign = 'right'; c.fillText(v.toFixed(0), pad.l - 6, yy + 3); }
-  // rótulos do eixo X
-  c.textAlign = 'center'; const nRot = compacto ? 4 : 5;
-  for (let k = 0; k < nRot; k++) {
-    const i = Math.round(k * (dados.length - 1) / (nRot - 1)); const d = new Date(dados[i].ts);
-    const txt = periodo === 'mes' && !compacto ? d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })
-              : periodo === 'semana' && !compacto ? d.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '') : fmtHora(dados[i].ts);
-    c.fillText(txt, Math.min(Math.max(x(i), pad.l + 14), W - pad.r - 14), H - 5);
-  }
-  // área
-  const g = c.createLinearGradient(0, pad.t, 0, H - pad.b); g.addColorStop(0, cor + '55'); g.addColorStop(1, cor + '00');
-  c.beginPath(); dados.forEach((d, i) => i ? c.lineTo(x(i), y(d[chave])) : c.moveTo(x(i), y(d[chave])));
-  c.lineTo(x(dados.length - 1), H - pad.b); c.lineTo(x(0), H - pad.b); c.closePath(); c.fillStyle = g; c.fill();
-  // linha
-  c.beginPath(); dados.forEach((d, i) => i ? c.lineTo(x(i), y(d[chave])) : c.moveTo(x(i), y(d[chave])));
-  c.strokeStyle = cor; c.lineWidth = 2.5; c.lineJoin = 'round'; c.stroke();
-  // tooltip
-  if (canvas._sel != null && dados[canvas._sel]) {
-    const i = canvas._sel, d = dados[i], xx = x(i), yy = y(d[chave]);
-    c.strokeStyle = '#C9D2E3'; c.setLineDash([4, 4]); c.beginPath(); c.moveTo(xx, pad.t); c.lineTo(xx, H - pad.b); c.stroke(); c.setLineDash([]);
-    c.fillStyle = '#fff'; c.strokeStyle = cor; c.lineWidth = 3; c.beginPath(); c.arc(xx, yy, 5, 0, 7); c.fill(); c.stroke();
-    const quando = periodo === 'dia' ? fmtHora(d.ts) : new Date(d.ts).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: periodo === 'semana' ? '2-digit' : undefined, minute: periodo === 'semana' ? '2-digit' : undefined });
-    const txt = `${d[chave].toFixed(1)}${unidade} · ${quando}`; c.font = 'bold 11.5px "Plus Jakarta Sans", sans-serif';
-    const tw = c.measureText(txt).width + 16, tx = Math.min(Math.max(xx - tw / 2, 2), W - tw - 2);
-    c.fillStyle = '#0B2550'; c.beginPath(); c.roundRect(tx, 0, tw, 22, 8); c.fill(); c.fillStyle = '#fff'; c.textAlign = 'left'; c.fillText(txt, tx + 8, 15);
-  }
-  canvas._dados = dados; canvas._redesenhar = () => grafico(canvas, dados, chave, cor, unidade, compacto);
-  canvas._x = x;
-}
-function ativarToque(canvas) {
-  const sel = e => { if (!canvas._dados) return; const r = canvas.getBoundingClientRect(); const px = (e.touches ? e.touches[0].clientX : e.clientX) - r.left;
-    let best = 0, bd = 1e9; canvas._dados.forEach((_, i) => { const dd = Math.abs(canvas._x(i) - px); if (dd < bd) { bd = dd; best = i; } }); canvas._sel = best; canvas._redesenhar(); };
-  canvas.addEventListener('pointermove', sel); canvas.addEventListener('pointerdown', sel);
-  canvas.addEventListener('pointerleave', () => { canvas._sel = null; canvas._redesenhar && canvas._redesenhar(); });
-}
-['gTemp', 'gUmid'].forEach(id => ativarToque($(id)));
+<template id="doc-cookies">
+  <h3>O que são</h3>
+  <p>Cookies e armazenamento local são pequenos dados que o site guarda no seu navegador.</p>
+  <h3>Quais usamos</h3>
+  <table>
+    <tr><th>Nome</th><th>Tipo</th><th>Para quê</th><th>Duração</th></tr>
+    <tr><td><code>climalab_sessao</code></td><td>Cookie essencial</td><td>Manter você conectado depois do login. É protegido: o JavaScript não consegue lê-lo, e ele não é enviado a outros sites.</td><td>7 dias ou até sair</td></tr>
+    <tr><td><code>climalab_aviso_cookies</code></td><td>Armazenamento local</td><td>Lembrar que você já viu este aviso.</td><td>Até limpar os dados do navegador</td></tr>
+    <tr><td>Cache do app</td><td>Armazenamento local (service worker)</td><td>Guardar os arquivos do app no aparelho para abrir mais rápido e funcionar como app instalado.</td><td>Até a próxima atualização</td></tr>
+  </table>
+  <h3>O que NÃO usamos</h3>
+  <p><b>Nenhum</b> cookie de publicidade, de rastreamento ou de estatística (Google Analytics, Facebook Pixel etc.) e nenhum cookie de terceiros.</p>
+  <h3>Preciso aceitar?</h3>
+  <p>Como todos os itens acima são <b>estritamente necessários</b> para o login e o funcionamento do app, eles não dependem de consentimento. Mesmo assim, informamos todos com transparência, como pede a LGPD. Se um dia usarmos cookies não essenciais, pediremos sua autorização antes.</p>
+  <p class="rodape">Versão de <span data-resp="data"></span>.</p>
+</template>
 
-// ---------- Tela inicial ----------
-async function atualizarAtual() {
-  try {
-    const r = await api('/api/atual');
-    config = r.config;
-    const st = $('status');
-    st.className = 'status ' + (DEMO ? 'demo' : r.online ? 'on' : '');
-    st.querySelector('span').textContent = DEMO ? 'demonstração' : r.online ? 'online' : 'estação offline';
-    $('iModo').textContent = DEMO ? 'Demonstração (simulado)' : 'Servidor caseiro';
-    $('iIntervalo').textContent = fmtIntervalo(config.intervalo);
-    $('iAlertas').textContent = config.alertas.ativo ? 'Ativados' : 'Desligados';
-    $('iUsuario').textContent = r.usuario || '--';
-    if (r.ultima) {
-      const { t, u, ts } = r.ultima;
-      $('vTemp').innerHTML = `${t.toFixed(1).replace('.', ',')}<sup>°C</sup>`; $('vUmid').innerHTML = `${Math.round(u)}<sup>%</sup>`;
-      $('vTempSub').textContent = t >= 35 ? 'Muito quente' : t >= 30 ? 'Quente' : t >= 22 ? 'Agradável' : 'Fresco';
-      $('vUmidSub').textContent = u < 20 ? 'Emergência (seca)' : u < 30 ? 'Atenção: ar seco' : u < 60 ? 'Adequada' : 'Ar úmido';
-      $('iUltima').textContent = fmtHora(ts);
-      // sensores: s = [base, meio, topo]
-      const sens = r.ultima.s || [];
-      [['sBase', sens[0]], ['sMeio', sens[1]], ['sTopo', sens[2]]].forEach(([id, v]) => {
-        const el = $(id); el.classList.toggle('falha', !!sens.length && !v);
-        el.querySelector('b').textContent = v ? v.t.toFixed(1).replace('.', ',') + '°' : sens.length ? 'falha' : '--';
-        el.querySelector('span').textContent = v ? Math.round(v.u) + '%' : '--';
-      });
-      const ok = sens.filter(Boolean).length;
-      $('seloSensores').textContent = sens.length ? `${ok} DHT22 ativo${ok === 1 ? '' : 's'}` : '--';
-      $('seloSensores').classList.toggle('aviso', sens.length && ok < 3);
-      $('iSD').textContent = r.ultima.sd ? 'Ativo' : 'Sem cartão';
-      $('iSD').style.color = r.ultima.sd ? 'var(--ok)' : 'var(--perigo)';
-      verificarAlertaNavegador(t, u);
-      if (ts !== ultimoTs) { ultimoTs = ts; carregarMini(); }
-    }
-    preencherAlertas(r.alertas || []);
-  } catch (e) {
-    if (e.message !== 'login') { const st = $('status'); st.className = 'status'; st.querySelector('span').textContent = 'sem conexão'; }
-  }
-}
-async function carregarMini() {
-  const d = await api('/api/historico?periodo=dia'); const p = periodo; periodo = 'dia';
-  grafico($('miniGraf'), d, 't', '#F0802A', '°C', true); periodo = p;
-}
-
-// ---------- Gráficos ----------
-async function carregarGraficos() {
-  const d = await api('/api/historico?periodo=' + periodo);
-  $('gTemp')._sel = $('gUmid')._sel = null;
-  grafico($('gTemp'), d, 't', '#F0802A', '°C'); grafico($('gUmid'), d, 'u', '#2B8BE6', '%');
-  const est = (k, f = 1) => { if (!d.length) return ['--', '--', '--']; const v = d.map(x => x[k]);
-    return [Math.min(...v), v.reduce((a, b) => a + b, 0) / v.length, Math.max(...v)].map(n => n.toFixed(f)); };
-  const tmin = d.length ? Math.min(...d.map(x => x.tMin ?? x.t)).toFixed(1) : '--';
-  const tmax = d.length ? Math.max(...d.map(x => x.tMax ?? x.t)).toFixed(1) : '--';
-  const [, tm] = est('t'); const [um0, um, um1] = est('u', 0);
-  $('rTmin').textContent = tmin + '°'; $('rTmed').textContent = tm + '°'; $('rTmax').textContent = tmax + '°';
-  $('rUmin').textContent = um0 + '%'; $('rUmed').textContent = um + '%'; $('rUmax').textContent = um1 + '%';
-}
-$('abasPeriodo').onclick = e => { const b = e.target.closest('button'); if (!b) return;
-  document.querySelectorAll('#abasPeriodo button').forEach(x => x.classList.toggle('ativo', x === b)); periodo = b.dataset.p; carregarGraficos(); };
-
-// ---------- Alertas ----------
-function preencherFormAlertas() {
-  const a = config.alertas; $('aAtivo').checked = a.ativo; $('aTmax').value = a.tempMax; $('aTmin').value = a.tempMin;
-  $('aUmin').value = a.umidMin; $('aUmax').value = a.umidMax; $('aTopico').value = a.ntfyTopico || '';
-}
-function preencherAlertas(lista) {
-  $('listaAlertas').innerHTML = lista.length ? lista.map(a => `<div class="alerta-item"><div class="bola">!</div><div><b>${a.titulo}</b><br><span style="color:var(--suave)">${a.msg} · ${fmtHora(a.ts)}</span></div></div>`).join('')
-    : '<div class="vazio">Nenhum alerta ainda</div>';
-}
-async function salvarAlertas() {
-  const alertas = { ativo: $('aAtivo').checked, tempMax: +$('aTmax').value, tempMin: +$('aTmin').value, umidMin: +$('aUmin').value, umidMax: +$('aUmax').value, ntfyTopico: $('aTopico').value.trim() };
-  try { config = await postJSON('/api/config', { alertas }); alertaLocal = {}; toast('Alertas salvos ✔'); atualizarAtual(); return true; }
-  catch (e) { if (e.message !== 'login') toast(e.message); return false; }
-}
-async function testarPush() {
-  if (DEMO) return toast('No modo demonstração o push não é enviado');
-  if (!(await salvarAlertas())) return;
-  try { await postJSON('/api/teste-push'); toast('Push de teste enviado — confira o app ntfy'); } catch (e) { toast(e.message); }
-}
-async function permitirNotif() {
-  if (!('Notification' in window)) return toast('Este navegador não suporta notificações');
-  const p = await Notification.requestPermission(); toast(p === 'granted' ? 'Avisos do navegador ativados ✔' : 'Permissão negada');
-}
-function verificarAlertaNavegador(t, u) { // aviso extra enquanto o app está aberto
-  if (!config?.alertas.ativo) return; const a = config.alertas;
-  const regras = { tempMax: [t > a.tempMax, `Temperatura alta: ${t.toFixed(1)} °C`], tempMin: [t < a.tempMin, `Temperatura baixa: ${t.toFixed(1)} °C`],
-                   umidMin: [u < a.umidMin, `Umidade baixa: ${Math.round(u)}%`], umidMax: [u > a.umidMax, `Umidade alta: ${Math.round(u)}%`] };
-  for (const [k, [disp, msg]] of Object.entries(regras)) {
-    if (disp && !alertaLocal[k]) { toast('⚠️ ' + msg); try { if (Notification.permission === 'granted') new Notification('ClimaLab', { body: msg }); } catch {} }
-    alertaLocal[k] = disp;
-  }
-}
-
-// ---------- Período de leitura ----------
-let intervaloEscolhido = null;
-$('chipsIntervalo').onclick = e => { const b = e.target.closest('.chip'); if (!b) return; intervaloEscolhido = +b.dataset.s; $('intervaloCustom').value = ''; marcarChip(); };
-$('intervaloCustom').oninput = e => { intervaloEscolhido = +e.target.value; marcarChip(); };
-function marcarChip() { document.querySelectorAll('#chipsIntervalo .chip').forEach(c => c.classList.toggle('ativo', +c.dataset.s === (intervaloEscolhido ?? config?.intervalo))); }
-async function salvarIntervalo() {
-  const s = intervaloEscolhido ?? config.intervalo;
-  if (!(s >= 15)) return toast('O período mínimo é 15 segundos');
-  try { config = await postJSON('/api/config', { intervalo: s });
-        toast(`Período alterado para ${fmtIntervalo(config.intervalo)} ✔`); atualizarAtual(); } catch (e) { if (e.message !== 'login') toast(e.message); }
-}
-
-// ---------- Navegação ----------
-function ir(t) {
-  document.querySelectorAll('.tela').forEach(s => s.classList.toggle('ativa', s.id === 't-' + t));
-  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('ativo', b.dataset.t === t));
-  window.scrollTo(0, 0);
-  if (t === 'graficos') carregarGraficos();
-  if (t === 'alertas' && config) preencherFormAlertas();
-  if (t === 'ajustes') { intervaloEscolhido = null; marcarChip(); }
-  if (t === 'inicio') carregarMini();
-}
-document.querySelector('nav').onclick = e => { const b = e.target.closest('button'); if (b) ir(b.dataset.t); };
-window.addEventListener('resize', () => { ['gTemp', 'gUmid', 'miniGraf'].forEach(id => $(id)._redesenhar && $(id)._redesenhar()); });
-
-// Aberto direto do arquivo (sem servidor) = modo demonstração para apresentar
-DEMO = location.protocol === 'file:';
-function iniciar() {
-  saudacao();
-  atualizarAtual().then(() => { if (!$('login').classList.contains('show')) carregarMini(); });
-  clearInterval(timerAtual);
-  timerAtual = setInterval(atualizarAtual, 10000); // "tempo real": atualiza a cada 10 s
-}
-iniciar();
-</script>
+<script src="vendor/qrcode.js"></script>
+<script src="app.js"></script>
 </body>
 </html>

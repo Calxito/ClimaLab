@@ -1,0 +1,544 @@
+/* =========================================================
+   ClimaLab — app web
+   Fala com o servidor caseiro (server.js) pela API /api/*.
+   Aberto direto do arquivo (sem servidor), entra em MODO DEMONSTRAÇÃO
+   com dados simulados (útil para apresentar o protótipo).
+   ========================================================= */
+'use strict';
+
+// ============================================================
+//  PREENCHA COM SEUS DADOS (exigência da LGPD, arts. 9º e 41)
+//  Eles aparecem nos Termos de Uso e na Política de Privacidade.
+// ============================================================
+const RESPONSAVEL = {
+  nome: '[NOME DO RESPONSÁVEL PELO PROJETO]',
+  email: '[email-de-contato@exemplo.com]',
+  cidade: 'Cuiabá/MT',
+  data: '20 de novembro de 2026',
+};
+// Deve ser IGUAL a VERSAO_TERMOS no server.js
+const VERSAO_TERMOS = '2026-11-20';
+
+let DEMO = false, config = null, periodo = 'dia', ultimoTs = 0, alertaLocal = {};
+const $ = id => document.getElementById(id);
+
+// ---------- Modo demonstração (dados simulados de Cuiabá) ----------
+const demo = (() => {
+  const cfg = { intervalo: 60, alertas: { ativo: true, tempMax: 38, tempMin: 15, umidMin: 30, umidMax: 85, ntfyTopico: '' } };
+  const clima = ts => {
+    const d = new Date(ts), h = d.getHours() + d.getMinutes() / 60;
+    const dia = Math.floor(ts / 864e5);
+    const base = 27 + 3 * Math.sin(dia * 1.7);
+    const t = base + 6 * Math.sin((h - 9) / 24 * 2 * Math.PI) + Math.sin(ts / 9e5) * .6;
+    const u = Math.max(18, Math.min(92, 62 - (t - 27) * 3.2 + Math.cos(dia) * 6));
+    return { t: +t.toFixed(1), u: +u.toFixed(1) };
+  };
+  const hist = p => {
+    const op = { dia: [864e5, 18e5], semana: [6048e5, 108e5], mes: [2592e6, 864e5] }[p];
+    const out = []; const ag = Date.now();
+    for (let ts = Math.floor((ag - op[0]) / op[1]) * op[1]; ts <= ag; ts += op[1]) {
+      const c = clima(ts + op[1] / 2); let mn = c.t, mx = c.t;
+      if (p === 'mes') { mn = clima(ts + 6 * 36e5).t; mx = clima(ts + 15 * 36e5).t; c.t = +((mn + mx) / 2).toFixed(1); }
+      out.push({ ts, ...c, tMin: mn, tMax: mx });
+    }
+    return out;
+  };
+  return {
+    atual: () => { const c = clima(Date.now());
+      return { usuario: 'demonstração', ultima: { ts: Date.now(), ...c, sd: true, s: [{ t: +(c.t + .5).toFixed(1), u: +(c.u + 2).toFixed(1) }, c, { t: +(c.t - .5).toFixed(1), u: +(c.u - 1).toFixed(1) }] }, online: true, config: cfg, alertas: [] }; },
+    historico: hist,
+    salvar: n => { if (n.intervalo) cfg.intervalo = n.intervalo; if (n.alertas) Object.assign(cfg.alertas, n.alertas); return cfg; }
+  };
+})();
+
+// ---------- API ----------
+async function api(caminho, opcoes) {
+  if (DEMO) {
+    if (caminho === '/api/atual') return demo.atual();
+    if (caminho.startsWith('/api/historico')) return demo.historico(new URL(caminho, location.href).searchParams.get('periodo'));
+    if (caminho === '/api/config') return demo.salvar(JSON.parse(opcoes.body));
+    return { ok: true };
+  }
+  let r;
+  try { r = await fetch(caminho, { credentials: 'same-origin', ...opcoes }); }
+  catch { throw new Error('Sem conexão com o servidor'); }
+  if (r.status === 401 && caminho !== '/api/login' && !opcoes?.semRedirecionar) { mostrarLogin(); throw new Error('login'); }
+  const dados = await r.json().catch(() => ({}));
+  if (r.status === 403 && dados.precisaAceitar) { mostrarAceite(); throw new Error('login'); }
+  if (!r.ok) throw new Error(dados.erro || 'Erro ' + r.status);
+  return dados;
+}
+const postJSON = (caminho, corpo, extra) => api(caminho, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo || {}), ...extra });
+
+// ---------- Login e aceite dos termos ----------
+let timerAtual = null;
+function pararAtualizacao() { clearInterval(timerAtual); timerAtual = null; }
+function mostrarLogin() {
+  $('telaAceite').classList.remove('show');
+  telaSenha('login');
+  $('login').classList.add('show'); pararAtualizacao();
+  setTimeout(() => $('lUsuario').focus(), 50);
+}
+// Alterna entre: login | esqueci (pedir código) | redefinir (digitar código e nova senha)
+function telaSenha(qual) {
+  $('formLogin').hidden = qual !== 'login';
+  $('formEsqueci').hidden = qual !== 'esqueci';
+  $('formRedefinir').hidden = qual !== 'redefinir';
+  ['lErro', 'eErro', 'rErro'].forEach(id => { $(id).textContent = ''; });
+  const id = { esqueci: 'eId', redefinir: 'rId', login: 'lUsuario' }[qual];
+  if (qual !== 'login' && !$(id).value) $(id).value = $('lUsuario').value || $('eId').value;
+  setTimeout(() => $(qual === 'redefinir' && $('rId').value ? 'rCodigo' : id).focus(), 50);
+}
+$('formEsqueci').onsubmit = async e => {
+  e.preventDefault(); $('eErro').textContent = '';
+  const botao = e.submitter; if (botao) botao.disabled = true;
+  try {
+    const r = await postJSON('/api/esqueci', { identificador: $('eId').value.trim() });
+    $('rId').value = $('eId').value.trim();
+    telaSenha('redefinir');
+    $('rDica').textContent = r.mensagem + ' O código vale por 30 minutos.';
+  } catch (err) { $('eErro').textContent = err.message; }
+  finally { if (botao) botao.disabled = false; }
+};
+$('formRedefinir').onsubmit = async e => {
+  e.preventDefault(); $('rErro').textContent = '';
+  if ($('rNova').value !== $('rConf').value) { $('rErro').textContent = 'As duas senhas não são iguais.'; return; }
+  try {
+    await postJSON('/api/redefinir', { identificador: $('rId').value.trim(), codigo: $('rCodigo').value, nova: $('rNova').value });
+    const quem = $('rId').value.trim();
+    ['rCodigo', 'rNova', 'rConf'].forEach(id => { $(id).value = ''; });
+    telaSenha('login');
+    if (!quem.includes('@')) $('lUsuario').value = quem;
+    toast('Senha nova salva ✔ Entre com ela.');
+    $('lSenha').focus();
+  } catch (err) { $('rErro').textContent = err.message; }
+};
+
+// ---------- Conta e painel do administrador ----------
+async function carregarConta() {
+  if (DEMO) return;
+  try {
+    const eu = await api('/api/eu');
+    $('iEmail').textContent = eu.email || 'não cadastrado';
+    $('cardAdmin').hidden = !eu.admin;
+    if (eu.admin) carregarUsuarios();
+  } catch {}
+}
+function desenharUsuarios(dados) {
+  $('seloEmail').textContent = dados.emailConfigurado ? 'e-mail ativo' : 'e-mail não configurado';
+  $('seloEmail').classList.toggle('aviso', !dados.emailConfigurado);
+  $('dicaEmail').hidden = dados.emailConfigurado;
+  // montado com textContent: nomes e e-mails nunca viram código na página
+  $('listaUsuarios').replaceChildren(...dados.usuarios.map(u => {
+    const item = document.createElement('div'); item.className = 'usuario-item';
+    const quem = document.createElement('div'); quem.className = 'quem';
+    const nome = document.createElement('b'); nome.textContent = u.usuario; quem.append(nome);
+    if (u.admin) { const et = document.createElement('span'); et.className = 'etiqueta'; et.textContent = 'admin'; quem.append(et); }
+    const mail = document.createElement('small'); mail.textContent = u.email || '⚠ sem e-mail (não consegue recuperar a senha)'; quem.append(mail);
+    const acoes = document.createElement('div'); acoes.className = 'acoes-u';
+    const bEmail = document.createElement('button'); bEmail.type = 'button'; bEmail.textContent = 'E-mail';
+    bEmail.onclick = () => editarEmail(u); acoes.append(bEmail);
+    if (!u.admin) {
+      const bRem = document.createElement('button'); bRem.type = 'button'; bRem.className = 'remover'; bRem.textContent = 'Remover';
+      bRem.onclick = () => removerUsuario(u.usuario); acoes.append(bRem);
+    }
+    item.append(quem, acoes); return item;
+  }));
+}
+async function carregarUsuarios() {
+  try { desenharUsuarios(await api('/api/admin/usuarios')); } catch (e) { if (e.message !== 'login') toast(e.message); }
+}
+async function editarEmail(u) {
+  const novo = prompt(`Novo e-mail de "${u.usuario}":`, u.email || '');
+  if (novo === null) return;
+  try { await postJSON('/api/admin/usuarios/email', { usuario: u.usuario, email: novo.trim() }); toast('E-mail atualizado ✔'); carregarUsuarios(); carregarConta(); }
+  catch (e) { if (e.message !== 'login') toast(e.message); }
+}
+async function removerUsuario(nome) {
+  if (!confirm(`Remover a conta "${nome}"? A pessoa perde o acesso na hora. Não dá para desfazer.`)) return;
+  try { await postJSON('/api/admin/usuarios/remover', { usuario: nome }); toast(`Conta "${nome}" removida`); carregarUsuarios(); }
+  catch (e) { if (e.message !== 'login') toast(e.message); }
+}
+$('formNovoUsuario').onsubmit = async e => {
+  e.preventDefault();
+  try {
+    await postJSON('/api/admin/usuarios', { usuario: $('nuUsuario').value.trim(), email: $('nuEmail').value.trim(), senha: $('nuSenha').value });
+    toast(`Conta "${$('nuUsuario').value.trim()}" criada ✔`);
+    ['nuUsuario', 'nuEmail', 'nuSenha'].forEach(id => { $(id).value = ''; });
+    carregarUsuarios();
+  } catch (err) { if (err.message !== 'login') toast(err.message); }
+};
+async function emailTeste() {
+  toast('Enviando…');
+  try { const r = await postJSON('/api/admin/email-teste'); toast(r.mensagem + ' ✔'); }
+  catch (e) { if (e.message !== 'login') toast(e.message); }
+}
+function mostrarAceite() {
+  $('login').classList.remove('show');
+  $('chkAceite').checked = false; $('btnAceitar').disabled = true; $('aceiteErro').textContent = '';
+  $('telaAceite').classList.add('show'); pararAtualizacao();
+}
+function entrarNoApp() {
+  $('login').classList.remove('show'); $('telaAceite').classList.remove('show');
+  iniciar();
+}
+$('formLogin').onsubmit = async e => {
+  e.preventDefault(); $('lErro').textContent = '';
+  try {
+    const r = await postJSON('/api/login', { usuario: $('lUsuario').value.trim(), senha: $('lSenha').value });
+    $('lSenha').value = '';
+    if (r.precisaAceitar) mostrarAceite(); else entrarNoApp();
+  } catch (err) { $('lErro').textContent = err.message; $('lSenha').value = ''; }
+};
+$('chkAceite').onchange = e => { $('btnAceitar').disabled = !e.target.checked; };
+async function aceitar() {
+  $('aceiteErro').textContent = '';
+  try { await postJSON('/api/aceitar-termos', { versao: VERSAO_TERMOS, aceito: true }); entrarNoApp(); }
+  catch (e) { if (e.message !== 'login') $('aceiteErro').textContent = e.message; }
+}
+async function sair() {
+  if (DEMO) return toast('Modo demonstração');
+  try { await postJSON('/api/logout'); } catch {}
+  mostrarLogin();
+}
+
+// ---------- Conta: trocar senha, baixar dados, excluir ----------
+$('formSenha').onsubmit = async e => {
+  e.preventDefault();
+  if (DEMO) return toast('Modo demonstração');
+  try {
+    await postJSON('/api/senha', { atual: $('senhaAtual').value, nova: $('senhaNova').value });
+    $('senhaAtual').value = $('senhaNova').value = '';
+    toast('Senha alterada ✔ Os outros aparelhos foram desconectados.');
+  } catch (err) { if (err.message !== 'login') toast(err.message); }
+};
+async function baixarArquivo(caminho, nome) {
+  if (DEMO) return toast('No modo demonstração não há dados para baixar');
+  try {
+    const r = await fetch(caminho, { credentials: 'same-origin' });
+    if (r.status === 401) return mostrarLogin();
+    if (r.status === 403) return mostrarAceite();
+    if (!r.ok) throw new Error('Erro ' + r.status);
+    const url = URL.createObjectURL(await r.blob());
+    const a = document.createElement('a'); a.href = url; a.download = nome; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast('Arquivo baixado ✔');
+  } catch (e) { toast(e.message.startsWith('Erro') ? e.message : 'Sem conexão com o servidor'); }
+}
+function mostrarExclusao(sim) {
+  $('formExcluir').hidden = !sim; $('btnQueroExcluir').hidden = sim;
+  if (sim) $('senhaExcluir').focus(); else $('senhaExcluir').value = '';
+}
+$('formExcluir').onsubmit = async e => {
+  e.preventDefault();
+  if (DEMO) return toast('Modo demonstração');
+  try {
+    await postJSON('/api/excluir-conta', { senha: $('senhaExcluir').value }, { semRedirecionar: true });
+    mostrarExclusao(false); toast('Conta excluída. Seus dados foram apagados.'); mostrarLogin();
+  } catch (err) { toast(err.message); }
+};
+
+// ---------- Documentos legais ----------
+const TITULOS = { termos: 'Termos de Uso', privacidade: 'Política de Privacidade', cookies: 'Política de Cookies' };
+function abrirDoc(nome) {
+  const t = $('doc-' + nome); if (!t) return;
+  const corpo = $('docCorpo'); corpo.replaceChildren(t.content.cloneNode(true));
+  corpo.querySelectorAll('[data-resp]').forEach(el => { el.textContent = RESPONSAVEL[el.dataset.resp] || ''; });
+  $('docTitulo').textContent = TITULOS[nome];
+  $('janelaDoc').classList.add('show'); corpo.scrollTop = 0;
+}
+const fecharDoc = () => $('janelaDoc').classList.remove('show');
+$('janelaDoc').addEventListener('click', e => { if (e.target === $('janelaDoc')) fecharDoc(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') fecharDoc(); });
+
+// ---------- Aviso de cookies (só essenciais: é informativo) ----------
+const CHAVE_COOKIES = 'climalab_aviso_cookies';
+try { if (localStorage.getItem(CHAVE_COOKIES) !== '1') $('avisoCookies').classList.add('show'); } catch { $('avisoCookies').classList.add('show'); }
+function cookiesOk() { try { localStorage.setItem(CHAVE_COOKIES, '1'); } catch {} $('avisoCookies').classList.remove('show'); }
+
+// ---------- Instalar o app (PWA) ----------
+let pedidoInstalacao = null, swFalhou = false;
+const ehIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.userAgent.includes('Macintosh') && navigator.maxTouchPoints > 1);
+const ehAndroid = /Android/i.test(navigator.userAgent);
+const instalado = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); pedidoInstalacao = e; atualizarInstalar(); });
+window.addEventListener('appinstalled', () => { pedidoInstalacao = null; toast('ClimaLab instalado ✔'); atualizarInstalar(); });
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  navigator.serviceWorker.register('sw.js').catch(() => { swFalhou = true; atualizarInstalar(); });
+}
+async function instalar() {
+  if (!pedidoInstalacao) return ir('instalar');
+  pedidoInstalacao.prompt();
+  await pedidoInstalacao.userChoice;
+  pedidoInstalacao = null; atualizarInstalar();
+}
+function atualizarInstalar() {
+  $('btnInstalarTopo').classList.toggle('show', !instalado() && (!!pedidoInstalacao || ehIOS));
+  const caixa = $('instalarEstado');
+  let html;
+  if (DEMO) html = '<div class="aviso">No modo demonstração (arquivo aberto direto) não dá para instalar. Abra pelo endereço do servidor.</div>';
+  else if (instalado()) html = '<div class="ok-msg">✔ O ClimaLab já está instalado neste aparelho.</div>';
+  else if (pedidoInstalacao) html = '<button class="btn" data-acao="instalar" type="button">⬇ Instalar agora</button>';
+  else if (!window.isSecureContext || swFalhou)
+    html = '<div class="aviso"><b>Este endereço não permite instalar.</b> O navegador só instala apps com um certificado HTTPS confiável. ' +
+           'Use o endereço do <b>Tailscale</b> (termina em <code>.ts.net</code>) ou instale o certificado do Caddy no aparelho (veja o LEIAME).</div>';
+  else html = '<p class="dica" style="margin:0">Siga o passo a passo do seu aparelho.</p>';
+  caixa.innerHTML = html;
+  $('passosAndroid').classList.toggle('destaque', ehAndroid);
+  $('passosIOS').classList.toggle('destaque', ehIOS);
+  $('passosPC').classList.toggle('destaque', !ehAndroid && !ehIOS);
+}
+function desenharQR() {
+  const end = location.protocol === 'file:' ? 'Abra pelo endereço do servidor' : location.origin;
+  $('qrEndereco').textContent = end;
+  if (typeof qrcode !== 'function' || location.protocol === 'file:') return;
+  try { const q = qrcode(0, 'M'); q.addData(end); q.make(); $('qrImg').src = q.createDataURL(5, 2); } catch {}
+}
+
+// ---------- Utilidades ----------
+const fmtHora = ts => new Date(ts).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+const fmtIntervalo = s => s < 60 ? `${s} s` : s < 3600 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(s % 3600 ? 1 : 0)} h`;
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove('show'), 3200); }
+function saudacao() { const h = new Date().getHours(); $('saud').textContent = h < 12 ? 'Bom dia!' : h < 18 ? 'Boa tarde!' : 'Boa noite!'; }
+
+// ---------- Gráfico (canvas, sem bibliotecas) ----------
+function grafico(canvas, dados, chave, cor, unidade, compacto) {
+  const dpr = window.devicePixelRatio || 1, W = canvas.clientWidth, H = canvas.clientHeight;
+  if (!W || !H) return;
+  canvas.width = W * dpr; canvas.height = H * dpr;
+  const c = canvas.getContext('2d'); c.scale(dpr, dpr); c.clearRect(0, 0, W, H);
+  canvas._redesenhar = () => grafico(canvas, dados, chave, cor, unidade, compacto);
+  if (!dados.length) { c.fillStyle = '#8E9AB0'; c.font = '13px "Plus Jakarta Sans", sans-serif'; c.textAlign = 'center'; c.fillText('Sem dados neste período', W / 2, H / 2); return; }
+  const pad = compacto ? { l: 6, r: 6, t: 10, b: 18 } : { l: 34, r: 10, t: 12, b: 24 };
+  const vals = dados.map(d => d[chave]);
+  let mn = Math.min(...vals), mx = Math.max(...vals); const folga = Math.max(1, (mx - mn) * .15); mn -= folga; mx += folga;
+  const x = i => pad.l + (dados.length === 1 ? (W - pad.l - pad.r) / 2 : i * (W - pad.l - pad.r) / (dados.length - 1));
+  const y = v => pad.t + (1 - (v - mn) / (mx - mn)) * (H - pad.t - pad.b);
+  c.font = '10.5px "Plus Jakarta Sans", sans-serif'; c.fillStyle = '#8E9AB0'; c.strokeStyle = '#EDF1F7'; c.lineWidth = 1;
+  if (!compacto) for (let k = 0; k <= 3; k++) { const v = mn + (mx - mn) * k / 3, yy = y(v); c.beginPath(); c.moveTo(pad.l, yy); c.lineTo(W - pad.r, yy); c.stroke(); c.textAlign = 'right'; c.fillText(v.toFixed(0), pad.l - 6, yy + 3); }
+  // rótulos do eixo X
+  c.textAlign = 'center'; const nRot = compacto ? 4 : 5;
+  for (let k = 0; k < nRot; k++) {
+    const i = Math.round(k * (dados.length - 1) / (nRot - 1)); const d = new Date(dados[i].ts);
+    const txt = periodo === 'mes' && !compacto ? d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })
+              : periodo === 'semana' && !compacto ? d.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '') : fmtHora(dados[i].ts);
+    c.fillText(txt, Math.min(Math.max(x(i), pad.l + 14), W - pad.r - 14), H - 5);
+  }
+  // área
+  const g = c.createLinearGradient(0, pad.t, 0, H - pad.b); g.addColorStop(0, cor + '55'); g.addColorStop(1, cor + '00');
+  c.beginPath(); dados.forEach((d, i) => i ? c.lineTo(x(i), y(d[chave])) : c.moveTo(x(i), y(d[chave])));
+  c.lineTo(x(dados.length - 1), H - pad.b); c.lineTo(x(0), H - pad.b); c.closePath(); c.fillStyle = g; c.fill();
+  // linha
+  c.beginPath(); dados.forEach((d, i) => i ? c.lineTo(x(i), y(d[chave])) : c.moveTo(x(i), y(d[chave])));
+  c.strokeStyle = cor; c.lineWidth = 2.5; c.lineJoin = 'round'; c.stroke();
+  if (dados.length === 1) { c.fillStyle = cor; c.beginPath(); c.arc(x(0), y(dados[0][chave]), 5, 0, 7); c.fill(); } // só 1 leitura: mostra um ponto
+  // tooltip
+  if (canvas._sel != null && dados[canvas._sel]) {
+    const i = canvas._sel, d = dados[i], xx = x(i), yy = y(d[chave]);
+    c.strokeStyle = '#C9D2E3'; c.setLineDash([4, 4]); c.beginPath(); c.moveTo(xx, pad.t); c.lineTo(xx, H - pad.b); c.stroke(); c.setLineDash([]);
+    c.fillStyle = '#fff'; c.strokeStyle = cor; c.lineWidth = 3; c.beginPath(); c.arc(xx, yy, 5, 0, 7); c.fill(); c.stroke();
+    const quando = periodo === 'dia' ? fmtHora(d.ts) : new Date(d.ts).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: periodo === 'semana' ? '2-digit' : undefined, minute: periodo === 'semana' ? '2-digit' : undefined });
+    const txt = `${d[chave].toFixed(1)}${unidade} · ${quando}`; c.font = 'bold 11.5px "Plus Jakarta Sans", sans-serif';
+    const tw = c.measureText(txt).width + 16, tx = Math.min(Math.max(xx - tw / 2, 2), W - tw - 2);
+    c.fillStyle = '#0B2550'; c.beginPath(); c.roundRect(tx, 0, tw, 22, 8); c.fill(); c.fillStyle = '#fff'; c.textAlign = 'left'; c.fillText(txt, tx + 8, 15);
+  }
+  canvas._dados = dados; canvas._x = x;
+}
+function ativarToque(canvas) {
+  const sel = e => { if (!canvas._dados) return; const r = canvas.getBoundingClientRect(); const px = (e.touches ? e.touches[0].clientX : e.clientX) - r.left;
+    let best = 0, bd = 1e9; canvas._dados.forEach((_, i) => { const dd = Math.abs(canvas._x(i) - px); if (dd < bd) { bd = dd; best = i; } }); canvas._sel = best; canvas._redesenhar(); };
+  canvas.addEventListener('pointermove', sel); canvas.addEventListener('pointerdown', sel);
+  canvas.addEventListener('pointerleave', () => { canvas._sel = null; canvas._redesenhar && canvas._redesenhar(); });
+}
+['gTemp', 'gUmid'].forEach(id => ativarToque($(id)));
+
+// ---------- Tela inicial ----------
+async function atualizarAtual() {
+  try {
+    const r = await api('/api/atual');
+    config = r.config;
+    const st = $('status');
+    st.className = 'status ' + (DEMO ? 'demo' : r.online ? 'on' : '');
+    st.querySelector('span').textContent = DEMO ? 'demonstração' : r.online ? 'online' : 'estação offline';
+    $('iModo').textContent = DEMO ? 'Demonstração (simulado)' : 'Servidor caseiro';
+    $('iIntervalo').textContent = fmtIntervalo(config.intervalo);
+    $('iAlertas').textContent = config.alertas.ativo ? 'Ativados' : 'Desligados';
+    $('iUsuario').textContent = r.usuario || '--';
+    if (r.ultima) {
+      const { t, u, ts } = r.ultima;
+      $('vTemp').innerHTML = `${t.toFixed(1).replace('.', ',')}<sup>°C</sup>`; $('vUmid').innerHTML = `${Math.round(u)}<sup>%</sup>`;
+      $('vTempSub').textContent = t >= 35 ? 'Muito quente' : t >= 30 ? 'Quente' : t >= 22 ? 'Agradável' : 'Fresco';
+      $('vUmidSub').textContent = u < 20 ? 'Emergência (seca)' : u < 30 ? 'Atenção: ar seco' : u < 60 ? 'Adequada' : 'Ar úmido';
+      $('iUltima').textContent = fmtHora(ts);
+      // sensores: s = [base, meio, topo]
+      const sens = r.ultima.s || [];
+      [['sBase', sens[0]], ['sMeio', sens[1]], ['sTopo', sens[2]]].forEach(([id, v]) => {
+        const el = $(id); el.classList.toggle('falha', !!sens.length && !v);
+        el.querySelector('b').textContent = v ? v.t.toFixed(1).replace('.', ',') + '°' : sens.length ? 'falha' : '--';
+        el.querySelector('span').textContent = v ? Math.round(v.u) + '%' : '--';
+      });
+      const ok = sens.filter(Boolean).length;
+      $('seloSensores').textContent = sens.length ? `${ok} DHT22 ativo${ok === 1 ? '' : 's'}` : '--';
+      $('seloSensores').classList.toggle('aviso', sens.length && ok < 3);
+      $('iSD').textContent = r.ultima.sd ? 'Ativo' : 'Sem cartão';
+      $('iSD').style.color = r.ultima.sd ? 'var(--ok)' : 'var(--perigo)';
+      verificarAlertaNavegador(t, u);
+      if (ts !== ultimoTs) { ultimoTs = ts; carregarMini(); }
+    }
+    preencherAlertas(r.alertas || []);
+  } catch (e) {
+    if (e.message !== 'login') { const st = $('status'); st.className = 'status'; st.querySelector('span').textContent = 'sem conexão'; }
+  }
+}
+async function carregarMini() {
+  try {
+    const d = await api('/api/historico?periodo=dia'); const p = periodo; periodo = 'dia';
+    grafico($('miniGraf'), d, 't', '#F0802A', '°C', true); periodo = p;
+  } catch {}
+}
+
+// ---------- Gráficos ----------
+async function carregarGraficos() {
+  let d;
+  try { d = await api('/api/historico?periodo=' + periodo); } catch { return; }
+  $('gTemp')._sel = $('gUmid')._sel = null;
+  grafico($('gTemp'), d, 't', '#F0802A', '°C'); grafico($('gUmid'), d, 'u', '#2B8BE6', '%');
+  const est = (k, f = 1) => { if (!d.length) return ['--', '--', '--']; const v = d.map(x => x[k]);
+    return [Math.min(...v), v.reduce((a, b) => a + b, 0) / v.length, Math.max(...v)].map(n => n.toFixed(f)); };
+  const tmin = d.length ? Math.min(...d.map(x => x.tMin ?? x.t)).toFixed(1) : '--';
+  const tmax = d.length ? Math.max(...d.map(x => x.tMax ?? x.t)).toFixed(1) : '--';
+  const [, tm] = est('t'); const [um0, um, um1] = est('u', 0);
+  $('rTmin').textContent = tmin + '°'; $('rTmed').textContent = tm + '°'; $('rTmax').textContent = tmax + '°';
+  $('rUmin').textContent = um0 + '%'; $('rUmed').textContent = um + '%'; $('rUmax').textContent = um1 + '%';
+}
+$('abasPeriodo').onclick = e => { const b = e.target.closest('button'); if (!b) return;
+  document.querySelectorAll('#abasPeriodo button').forEach(x => x.classList.toggle('ativo', x === b)); periodo = b.dataset.p; carregarGraficos(); };
+
+// ---------- Alertas ----------
+function preencherFormAlertas() {
+  const a = config.alertas; $('aAtivo').checked = a.ativo; $('aTmax').value = a.tempMax; $('aTmin').value = a.tempMin;
+  $('aUmin').value = a.umidMin; $('aUmax').value = a.umidMax; $('aTopico').value = a.ntfyTopico || '';
+}
+function preencherAlertas(lista) {
+  // monta com textContent (nunca innerHTML com dados vindos do servidor)
+  const caixa = $('listaAlertas');
+  if (!lista.length) { caixa.innerHTML = '<div class="vazio">Nenhum alerta ainda</div>'; return; }
+  caixa.replaceChildren(...lista.map(a => {
+    const item = document.createElement('div'); item.className = 'alerta-item';
+    const bola = document.createElement('div'); bola.className = 'bola'; bola.textContent = '!';
+    const txt = document.createElement('div'); const b = document.createElement('b'); b.textContent = a.titulo;
+    const sp = document.createElement('span'); sp.textContent = `${a.msg} · ${fmtHora(a.ts)}`;
+    txt.append(b, document.createElement('br'), sp); item.append(bola, txt); return item;
+  }));
+}
+async function salvarAlertas() {
+  const alertas = { ativo: $('aAtivo').checked, tempMax: +$('aTmax').value, tempMin: +$('aTmin').value, umidMin: +$('aUmin').value, umidMax: +$('aUmax').value, ntfyTopico: $('aTopico').value.trim() };
+  try { config = await postJSON('/api/config', { alertas }); alertaLocal = {}; toast('Alertas salvos ✔'); atualizarAtual(); return true; }
+  catch (e) { if (e.message !== 'login') toast(e.message); return false; }
+}
+async function testarPush() {
+  if (DEMO) return toast('No modo demonstração o push não é enviado');
+  if (!(await salvarAlertas())) return;
+  try { await postJSON('/api/teste-push'); toast('Push de teste enviado — confira o app ntfy'); } catch (e) { toast(e.message); }
+}
+async function permitirNotif() {
+  if (!('Notification' in window)) return toast('Este navegador não suporta notificações');
+  const p = await Notification.requestPermission(); toast(p === 'granted' ? 'Avisos do navegador ativados ✔' : 'Permissão negada');
+}
+function verificarAlertaNavegador(t, u) { // aviso extra enquanto o app está aberto
+  if (!config?.alertas.ativo) return; const a = config.alertas;
+  const regras = { tempMax: [t > a.tempMax, `Temperatura alta: ${t.toFixed(1)} °C`], tempMin: [t < a.tempMin, `Temperatura baixa: ${t.toFixed(1)} °C`],
+                   umidMin: [u < a.umidMin, `Umidade baixa: ${Math.round(u)}%`], umidMax: [u > a.umidMax, `Umidade alta: ${Math.round(u)}%`] };
+  for (const [k, [disp, msg]] of Object.entries(regras)) {
+    if (disp && !alertaLocal[k]) { toast('⚠️ ' + msg); try { if (Notification.permission === 'granted') new Notification('ClimaLab', { body: msg }); } catch {} }
+    alertaLocal[k] = disp;
+  }
+}
+
+// ---------- Período de leitura ----------
+let intervaloEscolhido = null;
+$('chipsIntervalo').onclick = e => { const b = e.target.closest('.chip'); if (!b) return; intervaloEscolhido = +b.dataset.s; $('intervaloCustom').value = ''; marcarChip(); };
+$('intervaloCustom').oninput = e => { intervaloEscolhido = +e.target.value; marcarChip(); };
+function marcarChip() { document.querySelectorAll('#chipsIntervalo .chip').forEach(c => c.classList.toggle('ativo', +c.dataset.s === (intervaloEscolhido ?? config?.intervalo))); }
+async function salvarIntervalo() {
+  const s = intervaloEscolhido ?? config?.intervalo;
+  if (!(s >= 15)) return toast('O período mínimo é 15 segundos');
+  try { config = await postJSON('/api/config', { intervalo: s });
+        toast(`Período alterado para ${fmtIntervalo(config.intervalo)} ✔`); atualizarAtual(); } catch (e) { if (e.message !== 'login') toast(e.message); }
+}
+
+// ---------- Navegação ----------
+function ir(t) {
+  document.querySelectorAll('.tela').forEach(s => s.classList.toggle('ativa', s.id === 't-' + t));
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('ativo', b.dataset.t === t || (t === 'instalar' && b.dataset.t === 'ajustes')));
+  window.scrollTo(0, 0);
+  if (t === 'graficos') carregarGraficos();
+  if (t === 'alertas' && config) preencherFormAlertas();
+  if (t === 'ajustes') { intervaloEscolhido = null; marcarChip(); }
+  if (t === 'inicio') carregarMini();
+  if (t === 'instalar') { atualizarInstalar(); desenharQR(); }
+}
+document.querySelector('nav').onclick = e => { const b = e.target.closest('button'); if (b) ir(b.dataset.t); };
+window.addEventListener('resize', () => { ['gTemp', 'gUmid', 'miniGraf'].forEach(id => $(id)._redesenhar && $(id)._redesenhar()); });
+
+// Todos os botões com data-acao (substitui os antigos onclick="..." no HTML, que a política de segurança bloqueia)
+const ACOES = {
+  ir, testarPush, permitirNotif, salvarAlertas, salvarIntervalo, sair, instalar, aceitar, cookiesOk, telaSenha, emailTeste,
+  doc: abrirDoc, fecharDoc,
+  baixarDados: () => baixarArquivo('/api/meus-dados', 'climalab-meus-dados.json'),
+  baixarCSV: () => baixarArquivo('/api/leituras.csv', 'climalab-leituras.csv'),
+  mostrarExclusao: () => mostrarExclusao(true), cancelarExclusao: () => mostrarExclusao(false),
+};
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-acao]'); if (!el) return;
+  const [nome, arg] = el.dataset.acao.split(':');
+  if (ACOES[nome]) { e.preventDefault(); ACOES[nome](arg); }
+});
+
+// ---------- Botão "mostrar senha" (olho) em todos os campos de senha ----------
+const OLHO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+const OLHO_FECHADO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.9 17.9A10.4 10.4 0 0 1 12 19c-6.5 0-10-7-10-7a18.5 18.5 0 0 1 5.1-5.9M9.9 5.2A9.1 9.1 0 0 1 12 5c6.5 0 10 7 10 7a18.6 18.6 0 0 1-2.2 3.2M14.1 14.1a3 3 0 1 1-4.2-4.2"/><path d="M2 2l20 20"/></svg>';
+document.querySelectorAll('input[type=password]').forEach(inp => {
+  const caixa = document.createElement('div');
+  caixa.className = 'campo-senha';
+  inp.parentNode.insertBefore(caixa, inp);
+  caixa.appendChild(inp);
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'ver-senha'; b.innerHTML = OLHO;
+  b.setAttribute('aria-label', 'Mostrar senha'); b.title = 'Mostrar senha';
+  b.addEventListener('click', () => {
+    const mostrar = inp.type === 'password';
+    inp.type = mostrar ? 'text' : 'password';
+    b.innerHTML = mostrar ? OLHO_FECHADO : OLHO;
+    b.setAttribute('aria-label', mostrar ? 'Esconder senha' : 'Mostrar senha'); b.title = b.getAttribute('aria-label');
+    inp.focus();
+  });
+  caixa.appendChild(b);
+  // ao enviar o formulário, esconde de novo (o navegador não guarda senha visível)
+  inp.form?.addEventListener('submit', () => { inp.type = 'password'; b.innerHTML = OLHO; });
+});
+
+// ---------- Início ----------
+DEMO = location.protocol === 'file:';
+function iniciar() {
+  saudacao();
+  carregarConta();
+  atualizarAtual().then(() => { if (!$('login').classList.contains('show')) carregarMini(); });
+  clearInterval(timerAtual);
+  timerAtual = setInterval(atualizarAtual, 10000); // "tempo real": atualiza a cada 10 s
+}
+async function verificarConta() {
+  if (DEMO) return iniciar();
+  try {
+    const r = await api('/api/eu', { semRedirecionar: true });
+    if (r.precisaAceitar) mostrarAceite(); else iniciar();
+  } catch (e) {
+    if (e.message === 'login') return;
+    // 401 (semRedirecionar) cai aqui como erro comum; sem servidor, avisa na própria tela de login
+    mostrarLogin();
+    if (e.message === 'Sem conexão com o servidor') $('lErro').textContent = e.message;
+  }
+}
+atualizarInstalar();
+verificarConta();
