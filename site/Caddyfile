@@ -1,0 +1,21 @@
+# ClimaLab - site de apresentação (só arquivos fixos). O HTTPS é feito pela Cloudflare.
+{
+	auto_https off
+	admin off
+}
+
+:8080 {
+	root * /srv
+	encode gzip
+	file_server
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy no-referrer
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+		-Server
+	}
+	@estaticos path /fonts/* /icones/*
+	header @estaticos Cache-Control "public, max-age=604800"
+}

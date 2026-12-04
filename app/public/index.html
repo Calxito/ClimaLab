@@ -176,6 +176,15 @@
   .qr{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
   .qr img{width:150px;height:150px;border-radius:12px;border:1px solid var(--linha);image-rendering:pixelated;background:#fff}
   .qr code{display:block;word-break:break-all;background:#EEF2F9;padding:6px 8px;border-radius:8px;font-size:12px;margin-top:6px}
+  .qr-opcoes{display:flex;flex-wrap:wrap;gap:4px;background:#EEF2F9;border-radius:12px;padding:4px;margin-bottom:12px}
+  .qr-opcoes[hidden]{display:none}
+  .qr-opcoes button{flex:1 1 auto;min-height:40px;border:0;border-radius:9px;background:transparent;color:var(--navy);font:inherit;font-size:13px;font-weight:700;padding:6px 10px;cursor:pointer}
+  .qr-opcoes button.ativo{background:var(--amarelo)}
+  #ajudaTailscale a.btn{text-decoration:none;margin-top:10px;font-size:14px;padding:12px}
+  #ajudaTailscale[hidden]{display:none}
+  .botoes-instalar{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+  .botoes-instalar .btn{flex:1 1 180px;width:auto;text-decoration:none}
+  .btn.btn-sec{background:#EEF2F9;color:var(--navy);box-shadow:none;border:1px solid var(--linha)}
   .aviso{background:#FFF3D6;color:#7A4A00;border-radius:12px;padding:10px 12px;font-size:12.5px;line-height:1.5;margin-top:10px}
   .ok-msg{background:#E5F5EC;color:#1E7F47;border-radius:12px;padding:10px 12px;font-size:13px;font-weight:700}
   /* painel de usuários */
@@ -454,11 +463,23 @@
       </div>
       <div class="card">
         <div class="titulo"><h3>Abrir no celular</h3></div>
+        <div class="qr-opcoes" id="qrOpcoes" role="group" aria-label="Endereço do QR Code" hidden></div>
         <div class="qr">
           <img id="qrImg" alt="QR Code com o endereço do ClimaLab">
           <div style="flex:1;min-width:160px">
-            <p class="dica" style="margin:0">Aponte a câmera do celular para o código. Ele abre este mesmo endereço, e aí é só seguir os passos do seu aparelho.</p>
+            <p class="dica" style="margin:0" id="qrTexto">Aponte a câmera do celular para o código. Ele abre este mesmo endereço, e aí é só seguir os passos do seu aparelho.</p>
             <code id="qrEndereco"></code>
+          </div>
+        </div>
+      </div>
+      <div class="card destaque" id="ajudaTailscale" hidden>
+        <div class="titulo"><h3>O código de cima não abriu?</h3></div>
+        <div class="qr">
+          <img id="qrTailscale" alt="QR Code para baixar o Tailscale">
+          <div style="flex:1;min-width:160px">
+            <p class="dica" style="margin:0">Falta o <b>Tailscale</b>, a rede privada e grátis que protege o ClimaLab. Leia este código e siga:</p>
+            <ol class="passos" id="passosTailscale"></ol>
+            <a class="btn" id="linkTailscale" href="https://tailscale.com/download" target="_blank" rel="noopener noreferrer">⬇ Baixar o Tailscale</a>
           </div>
         </div>
       </div>

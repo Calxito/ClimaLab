@@ -1,0 +1,30 @@
+{
+  // ClimaLab: gravar as placas pelo VS Code.
+  // Como usar: Ctrl+Shift+P -> "Tasks: Run Task" -> escolha a tarefa.
+  // Antes, feche o Serial Monitor (ele ocupa a porta).
+  "version": "2.0.0",
+  "inputs": [
+    {
+      "id": "porta",
+      "type": "promptString",
+      "description": "Porta da placa (veja no Serial Monitor ou no Gerenciador de Dispositivos)",
+      "default": "COM3"
+    }
+  ],
+  "tasks": [
+    {
+      "label": "ClimaLab: gravar ESP-01",
+      "type": "process",
+      "command": "${env:LOCALAPPDATA}\\Programs\\Arduino IDE\\resources\\app\\lib\\backend\\resources\\arduino-cli.exe",
+      "args": ["compile", "--upload", "-p", "${input:porta}", "--fqbn", "esp8266:esp8266:generic", "${workspaceFolder}\\app\\arduino\\climalab_esp01"],
+      "problemMatcher": []
+    },
+    {
+      "label": "ClimaLab: gravar Arduino UNO",
+      "type": "process",
+      "command": "${env:LOCALAPPDATA}\\Programs\\Arduino IDE\\resources\\app\\lib\\backend\\resources\\arduino-cli.exe",
+      "args": ["compile", "--upload", "-p", "${input:porta}", "--fqbn", "arduino:avr:uno", "${workspaceFolder}\\app\\arduino\\climalab_uno"],
+      "problemMatcher": []
+    }
+  ]
+}

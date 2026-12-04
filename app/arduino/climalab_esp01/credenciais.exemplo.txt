@@ -1,0 +1,7 @@
+// Modelo do arquivo credenciais.h (o verdadeiro não vai para o GitHub).
+// Copie este conteúdo para um arquivo chamado credenciais.h, nesta mesma pasta, e preencha.
+#pragma once
+
+const char* WIFI_SSID         = "NOME_DA_SUA_REDE";              // Wi-Fi 2,4 GHz
+const char* WIFI_SENHA        = "SENHA_DA_SUA_REDE";
+const char* TOKEN_DISPOSITIVO = "COLE_AQUI_O_TOKEN_DO_SETUP";    // token do "node setup.js" (no servidor)

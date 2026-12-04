@@ -3,7 +3,7 @@
    - /api/*: NUNCA é guardado (dados ao vivo e dados de login não ficam no aparelho).
    Ao mudar arquivos do app, aumente o número da VERSAO. */
 'use strict';
-const VERSAO = 'climalab-v4';
+const VERSAO = 'climalab-v6';
 const ARQUIVOS = [
   '/', '/app.js', '/vendor/qrcode.js', '/manifest.webmanifest',
   '/icones/icone-192.png', '/icones/icone-512.png', '/icones/favicon-64.png',

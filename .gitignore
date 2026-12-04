@@ -1,0 +1,46 @@
+# ============================================================
+#  ClimaLab - arquivos que NUNCA vão para o GitHub
+# ============================================================
+
+# Documentos .md (anotações, relatórios e manuais): ficam só neste computador
+*.md
+
+# Banco de dados do app (leituras, usuários, senhas em hash, token do Arduino, e-mail)
+dados/
+**/dados/
+segredos.json
+email.json
+aceites.json
+leituras.jsonl
+config.json
+*.db
+*.sqlite
+*.sqlite3
+
+# Chaves de API, tokens e senhas
+.env
+.env.*
+*.key
+*.pem
+*.p12
+*.pfx
+*.crt
+credentials*.json
+secrets*.json
+
+# Lista de cadastro em lote (tem senhas)
+usuarios_para_cadastrar.txt
+
+# Configurações locais do Claude Code
+.claude/settings.local.json
+
+# Lixo de teste e do sistema
+.playwright-mcp/
+node_modules/
+*.log
+*.tmp
+Thumbs.db
+desktop.ini
+
+# Senhas do Wi-Fi e token do ESP-01
+credenciais.h

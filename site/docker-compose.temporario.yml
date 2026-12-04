@@ -1,0 +1,34 @@
+# ClimaLab - SITE com endereço TEMPORÁRIO e grátis da Cloudflare (xxxx.trycloudflare.com)
+# Não precisa de domínio nem de token. O endereço MUDA se o servidor ou o túnel reiniciar.
+# Ligar:     bash site_temporario.sh
+# Desligar:  sudo docker compose -f docker-compose.temporario.yml down
+name: climalab-site-temp
+
+x-logs: &logs
+  logging:
+    driver: json-file
+    options:
+      max-size: "5m"
+      max-file: "3"
+
+services:
+  web:
+    image: caddy:2-alpine
+    container_name: climalab-site-temp
+    restart: unless-stopped
+    <<: *logs
+    volumes:
+      - ./www:/srv:ro
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+    security_opt:
+      - no-new-privileges:true
+
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    container_name: climalab-tunnel-temp
+    restart: unless-stopped
+    <<: *logs
+    depends_on: [web]
+    command: tunnel --no-autoupdate --url http://web:8080
+    security_opt:
+      - no-new-privileges:true

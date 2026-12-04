@@ -18,6 +18,11 @@ const RESPONSAVEL = {
 };
 // Deve ser IGUAL a VERSAO_TERMOS no server.js
 const VERSAO_TERMOS = '2026-11-20';
+// Endereço do ClimaLab no Tailscale (no servidor: tailscale serve status). Vazio = só o endereço aberto.
+const ENDERECO_TAILSCALE = 'https://serverfaztudo.taild294d8.ts.net';
+// Convite do Tailscale (opcional): login.tailscale.com/admin/machines → servidor → "..." → Share… → copiar link.
+// Vazio = o QR de ajuda leva para baixar o Tailscale e você libera o acesso da pessoa no painel.
+const CONVITE_TAILSCALE = '';
 
 let DEMO = false, config = null, periodo = 'dia', ultimoTs = 0, alertaLocal = {};
 const $ = id => document.getElementById(id);
@@ -279,22 +284,73 @@ function atualizarInstalar() {
   let html;
   if (DEMO) html = '<div class="aviso">No modo demonstração (arquivo aberto direto) não dá para instalar. Abra pelo endereço do servidor.</div>';
   else if (instalado()) html = '<div class="ok-msg">✔ O ClimaLab já está instalado neste aparelho.</div>';
-  else if (pedidoInstalacao) html = '<button class="btn" data-acao="instalar" type="button">⬇ Instalar agora</button>';
+  else if (pedidoInstalacao) html = '';
   else if (!window.isSecureContext || swFalhou)
-    html = '<div class="aviso"><b>Este endereço não permite instalar.</b> O navegador só instala apps com um certificado HTTPS confiável. ' +
-           'Use o endereço do <b>Tailscale</b> (termina em <code>.ts.net</code>) ou instale o certificado do Caddy no aparelho (veja o LEIAME).</div>';
-  else html = '<p class="dica" style="margin:0">Siga o passo a passo do seu aparelho.</p>';
+    html = '<div class="aviso"><b>Este endereço não permite instalar daqui.</b> O navegador só instala apps com um certificado HTTPS confiável. ' +
+           (ENDERECO_TAILSCALE ? 'Toque em <b>Instalar o app</b>: ele abre o endereço seguro do Tailscale, onde a instalação funciona.</div>'
+                               : 'Use o endereço do <b>Tailscale</b> (termina em <code>.ts.net</code>) ou instale o certificado do Caddy no aparelho (veja o LEIAME).</div>');
+  else html = '<p class="dica" style="margin:0">' + (ehIOS ? 'No iPhone, a instalação é pelo botão Compartilhar do Safari: veja o passo a passo abaixo.' : 'Siga o passo a passo do seu aparelho.') + '</p>';
+  // As duas opções sempre à mão: instalar o app e baixar o Tailscale
+  if (!DEMO && !instalado()) {
+    const seguro = window.isSecureContext && !swFalhou;
+    const ts = ENDERECO_TAILSCALE.replace(/\/+$/, '');
+    let botao = '';
+    if (pedidoInstalacao) botao = '<button class="btn" data-acao="instalar" type="button">⬇ Instalar o app</button>';
+    else if (!seguro && ts && ts !== location.origin) botao = `<a class="btn" href="${ts}">⬇ Instalar o app</a>`;
+    else if (seguro) botao = '<button class="btn" data-acao="verPassos" type="button">⬇ Como instalar</button>';
+    const tsBotao = ts ? `<a class="btn btn-sec" href="${CONVITE_TAILSCALE.trim() || 'https://tailscale.com/download'}" target="_blank" rel="noopener noreferrer">⬇ Baixar o Tailscale</a>` : '';
+    html += `<div class="botoes-instalar">${botao}${tsBotao}</div>` +
+            (ts ? '<p class="dica" style="margin:8px 0 0">Para usar fora de casa, o aparelho precisa do <b>Tailscale</b> instalado e ligado.</p>' : '');
+  }
   caixa.innerHTML = html;
   $('passosAndroid').classList.toggle('destaque', ehAndroid);
   $('passosIOS').classList.toggle('destaque', ehIOS);
   $('passosPC').classList.toggle('destaque', !ehAndroid && !ehIOS);
 }
-function desenharQR() {
-  const end = location.protocol === 'file:' ? 'Abra pelo endereço do servidor' : location.origin;
-  $('qrEndereco').textContent = end;
-  if (typeof qrcode !== 'function' || location.protocol === 'file:') return;
-  try { const q = qrcode(0, 'M'); q.addData(end); q.make(); $('qrImg').src = q.createDataURL(5, 2); } catch {}
+// ---------- QR Codes: Tailscale (de qualquer lugar) ou o endereço aberto agora ----------
+let qrEscolhido = '';
+
+function opcoesQR() {
+  const aberto = location.protocol === 'file:' ? '' : location.origin;
+  const ts = ENDERECO_TAILSCALE.replace(/\/+$/, '');
+  return [
+    ts && { id: 'tailscale', rotulo: 'De qualquer lugar (Tailscale)', url: ts },
+    aberto && aberto !== ts && { id: 'casa', rotulo: ts ? 'No Wi-Fi de casa' : 'Este endereço', url: aberto },
+  ].filter(Boolean);
 }
+function qrPara(img, texto) {
+  if (typeof qrcode !== 'function') return;
+  try { const q = qrcode(0, 'M'); q.addData(texto); q.make(); img.src = q.createDataURL(5, 2); } catch {}
+}
+function desenharQR() {
+  const opcoes = opcoesQR();
+  if (!opcoes.length) { $('qrEndereco').textContent = 'Abra pelo endereço do servidor'; return; }
+  const opcao = opcoes.find(o => o.id === qrEscolhido) || opcoes[0];
+  qrEscolhido = opcao.id;
+  $('qrEndereco').textContent = opcao.url;
+  qrPara($('qrImg'), opcao.url);
+  const botoes = $('qrOpcoes');
+  botoes.hidden = opcoes.length < 2;
+  botoes.innerHTML = opcoes.map(o =>
+    `<button type="button" data-acao="escolherQR:${o.id}" aria-pressed="${o.id === opcao.id}" class="${o.id === opcao.id ? 'ativo' : ''}">${o.rotulo}</button>`).join('');
+  $('qrTexto').textContent = opcao.id === 'tailscale'
+    ? 'Aponte a câmera do celular para o código. Funciona no 4G ou em qualquer Wi-Fi, com o app Tailscale ligado no celular.'
+    : 'Aponte a câmera do celular para o código. Ele abre este mesmo endereço, e aí é só seguir os passos do seu aparelho.';
+  // Ajuda para quem ainda não tem o Tailscale
+  const ajuda = $('ajudaTailscale');
+  ajuda.hidden = opcao.id !== 'tailscale';
+  if (!ajuda.hidden) {
+    const link = CONVITE_TAILSCALE.trim() || 'https://tailscale.com/download';
+    qrPara($('qrTailscale'), link);
+    $('linkTailscale').href = link;
+    $('linkTailscale').textContent = CONVITE_TAILSCALE ? '⬇ Abrir convite do Tailscale' : '⬇ Baixar o Tailscale';
+    $('passosTailscale').innerHTML = CONVITE_TAILSCALE
+      ? '<li>Aceite o convite e crie sua conta (pode entrar com o Google).</li><li>Baixe o app <b>Tailscale</b>, entre com a mesma conta e ligue a chave.</li><li>Volte e leia o primeiro código: o ClimaLab abre.</li>'
+      : '<li>Baixe o app <b>Tailscale</b> e crie sua conta (pode entrar com o Google).</li><li>Mande o e-mail da conta para o administrador do ClimaLab liberar seu acesso.</li><li>Com a chave do Tailscale ligada, leia o primeiro código: o ClimaLab abre.</li>';
+  }
+}
+function escolherQR(id) { qrEscolhido = id; desenharQR(); }
+function verPassos() { $(ehIOS ? 'passosIOS' : ehAndroid ? 'passosAndroid' : 'passosPC').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
 
 // ---------- Utilidades ----------
 const fmtHora = ts => new Date(ts).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
@@ -484,7 +540,7 @@ window.addEventListener('resize', () => { ['gTemp', 'gUmid', 'miniGraf'].forEach
 
 // Todos os botões com data-acao (substitui os antigos onclick="..." no HTML, que a política de segurança bloqueia)
 const ACOES = {
-  ir, testarPush, permitirNotif, salvarAlertas, salvarIntervalo, sair, instalar, aceitar, cookiesOk, telaSenha, emailTeste,
+  ir, testarPush, permitirNotif, salvarAlertas, salvarIntervalo, sair, instalar, aceitar, cookiesOk, telaSenha, emailTeste, escolherQR, verPassos,
   doc: abrirDoc, fecharDoc,
   baixarDados: () => baixarArquivo('/api/meus-dados', 'climalab-meus-dados.json'),
   baixarCSV: () => baixarArquivo('/api/leituras.csv', 'climalab-leituras.csv'),

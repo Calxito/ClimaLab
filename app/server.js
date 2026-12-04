@@ -575,45 +575,86 @@ servidorApp.headersTimeout = 10000;
 
 // =====================================================================
 //  SERVIDOR DO ARDUINO (só /api/leitura com token)
-//  GET /api/leitura?k=TOKEN&t1=&u1=&t2=&u2=&t3=&u3=&sd=1
-//  Responde com o intervalo (segundos) em texto puro.
+//
+//  POST /api/leitura   (ESP-01 programado direto, firmware ClimaLab)
+//    Cabeçalhos: Content-Type: application/json  e  X-Token: TOKEN
+//    Corpo: {"temperatura":25.3,"umidade":61.0}                       (1 sensor)
+//       ou  {"sensores":[{"temperatura":..,"umidade":..}, null, {..}],"sd":true}  ([base, meio, topo]; null = falhou)
+//    Responde 200 {"ok":true,"intervalo":60000}  (intervalo em MILISSEGUNDOS, escolhido no app)
+//
+//  GET /api/leitura?k=TOKEN&t1=&u1=&t2=&u2=&t3=&u3=&sd=1   (versão antiga, ESP-01 com firmware AT)
+//    Responde com o intervalo em SEGUNDOS, em texto puro.
 // =====================================================================
-const servidorArduino = http.createServer((req, res) => {
-  const fim = (status, txt) => { res.writeHead(status, { 'Content-Type': 'text/plain', Connection: 'close' }); res.end(txt); };
-  const url = new URL(req.url, 'http://x');
-  if (req.method !== 'GET' || url.pathname !== '/api/leitura') return fim(404, 'erro');
+// Sensor válido = temperatura e umidade dentro da faixa do DHT22; senão, null (sensor com falha)
+const sensorOk = (t, u) => (t !== null && u !== null ? { t, u } : null);
+const numJSON = (v, min, max) => (typeof v === 'number' ? numEntre(v, min, max) : null);   // no JSON só aceita número de verdade
 
-  const k = Buffer.from(url.searchParams.get('k') || '');
-  if (!iguais(k, tokenArduino)) {
-    console.log(`[SEGURANÇA] Token inválido de ${req.socket.remoteAddress}`);
-    return fim(403, 'token');
-  }
-  // Até 3 sensores; sensor com falha (ou fora da faixa do DHT22) é ignorado
-  const sensores = [];
-  for (let i = 1; i <= 3; i++) {
-    const t = numEntre(url.searchParams.get('t' + i), -40, 80), u = numEntre(url.searchParams.get('u' + i), 0, 100);
-    sensores.push(t !== null && u !== null ? { t, u } : null);
-  }
-  // compatibilidade com o formato antigo (t=&u=)
-  if (sensores.every(s => !s)) {
-    const t = numEntre(url.searchParams.get('t'), -40, 80), u = numEntre(url.searchParams.get('u'), 0, 100);
-    if (t !== null && u !== null) sensores[0] = { t, u };
-  }
+function registrarLeitura(sensores, sd) {
   const validos = sensores.filter(Boolean);
-  if (!validos.length) return fim(400, 'erro');
-
+  if (!validos.length) return null;
   const l = {
     ts: Date.now(),
     t: +(validos.reduce((a, s) => a + s.t, 0) / validos.length).toFixed(1),
     u: +(validos.reduce((a, s) => a + s.u, 0) / validos.length).toFixed(1),
     s: sensores,                     // [base, meio, topo]
-    sd: url.searchParams.get('sd') === '1'
+    sd: !!sd
   };
   leituras.push(l);
   fs.appendFileSync(ARQ_LEITURAS, JSON.stringify(l) + '\n');
   console.log(`[ARDUINO] ${new Date().toLocaleString('pt-BR')}  média ${l.t} °C  ${l.u} %  (${validos.length}/3 sensores)`);
   verificarAlertas(l.t, l.u);
-  fim(200, String(config.intervalo));
+  return l;
+}
+
+const servidorArduino = http.createServer(async (req, res) => {
+  const fim = (status, txt) => { res.writeHead(status, { 'Content-Type': 'text/plain', Connection: 'close' }); res.end(txt); };
+  const json = (status, obj) => { res.writeHead(status, { 'Content-Type': 'application/json', Connection: 'close' }); res.end(JSON.stringify(obj)); };
+  try {
+    const url = new URL(req.url, 'http://x');
+    if (url.pathname !== '/api/leitura') return fim(404, 'erro');
+
+    // ---- POST com JSON (ESP-01 programado direto) ----
+    if (req.method === 'POST') {
+      const k = Buffer.from(String(req.headers['x-token'] || ''));
+      if (!iguais(k, tokenArduino)) {
+        console.log(`[SEGURANÇA] Token inválido de ${req.socket.remoteAddress}`);
+        return json(403, { erro: 'token' });
+      }
+      let corpo;
+      try { corpo = await lerJSON(req, 1024); } catch { return json(400, { erro: 'Envie JSON com Content-Type: application/json' }); }
+      if (!corpo || typeof corpo !== 'object') return json(400, { erro: 'JSON inválido' });
+      let sensores;
+      if (Array.isArray(corpo.sensores)) {
+        sensores = [0, 1, 2].map(i => {
+          const s = corpo.sensores[i];
+          return s && typeof s === 'object' ? sensorOk(numJSON(s.temperatura, -40, 80), numJSON(s.umidade, 0, 100)) : null;
+        });
+      } else {
+        sensores = [sensorOk(numJSON(corpo.temperatura, -40, 80), numJSON(corpo.umidade, 0, 100)), null, null];
+      }
+      if (!registrarLeitura(sensores, corpo.sd === true))
+        return json(400, { erro: 'temperatura (-40 a 80) e umidade (0 a 100) precisam ser números' });
+      return json(200, { ok: true, intervalo: config.intervalo * 1000 });
+    }
+
+    // ---- GET antigo (firmware AT) ----
+    if (req.method !== 'GET') return fim(405, 'erro');
+    const k = Buffer.from(url.searchParams.get('k') || '');
+    if (!iguais(k, tokenArduino)) {
+      console.log(`[SEGURANÇA] Token inválido de ${req.socket.remoteAddress}`);
+      return fim(403, 'token');
+    }
+    // Até 3 sensores; sensor com falha (ou fora da faixa do DHT22) é ignorado
+    const sensores = [];
+    for (let i = 1; i <= 3; i++)
+      sensores.push(sensorOk(numEntre(url.searchParams.get('t' + i), -40, 80), numEntre(url.searchParams.get('u' + i), 0, 100)));
+    // compatibilidade com o formato mais antigo (t=&u=)
+    if (sensores.every(s => !s)) sensores[0] = sensorOk(numEntre(url.searchParams.get('t'), -40, 80), numEntre(url.searchParams.get('u'), 0, 100));
+    if (!registrarLeitura(sensores, url.searchParams.get('sd') === '1')) return fim(400, 'erro');
+    fim(200, String(config.intervalo));
+  } catch (e) {
+    fim(400, 'erro');
+  }
 });
 servidorArduino.requestTimeout = 10000;
 

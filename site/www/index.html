@@ -1,0 +1,489 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ClimaLab</title>
+<meta name="description" content="ClimaLab: estação meteorológica de baixo custo e app para monitorar temperatura e umidade na agricultura.">
+<meta name="theme-color" content="#0B2550">
+<link rel="icon" type="image/png" href="icones/favicon-64.png">
+<link rel="apple-touch-icon" href="icones/apple-touch-icon.png">
+<style>
+/* Fonte dentro do site (a mesma do app), sem serviços de terceiros */
+@font-face{font-family:"Plus Jakarta Sans";font-weight:400;font-display:swap;src:url(fonts/jakarta-400.woff2) format("woff2")}
+@font-face{font-family:"Plus Jakarta Sans";font-weight:500;font-display:swap;src:url(fonts/jakarta-500.woff2) format("woff2")}
+@font-face{font-family:"Plus Jakarta Sans";font-weight:600;font-display:swap;src:url(fonts/jakarta-600.woff2) format("woff2")}
+@font-face{font-family:"Plus Jakarta Sans";font-weight:700;font-display:swap;src:url(fonts/jakarta-700.woff2) format("woff2")}
+@font-face{font-family:"Plus Jakarta Sans";font-weight:800;font-display:swap;src:url(fonts/jakarta-800.woff2) format("woff2")}
+:root{color-scheme:light;padding-top:env(safe-area-inset-top, 0px);padding-bottom:env(safe-area-inset-bottom, 0px)}
+body{margin:0}
+img,svg{max-width:100%}
+[hidden]{display:none!important}
+</style>
+<style>
+/* Layout: faixa azul-marinho de abertura com QR, telefone com a demo ao vivo, depois seções claras em coluna única de 1080px */
+:root{
+  --navy:#0B2550; --navy2:#16367A; --amarelo:#F8C21C; --amarelo2:#FFD75A;
+  --bg:#EEF2F9; --card:#FFFFFF; --fg:#0E1B33; --suave:#5B6B86; --linha:#E1E7F1;
+  --quente:#F0802A; --agua:#2B8BE6; --ok:#1E9E57; --okfundo:#E5F5EC; --andamento:#B26A00; --andfundo:#FFF3D6;
+  --tela:#F4F7FC; --tela-card:#FFFFFF; --tela-fg:#0E1B33; --tela-suave:#5B6B86; --tela-linha:#EDF1F7;
+  --display:"Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif;
+  --mono:ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#081A3A; --card:#0F2650; --fg:#E8EEF9; --suave:#9EB0CF; --linha:#1E3866;
+  --okfundo:#123A2A; --ok:#4CC984; --andfundo:#3A2C0A; --andamento:#F8C21C; color-scheme:dark;
+}}
+:root[data-theme="dark"]{
+  --bg:#081A3A; --card:#0F2650; --fg:#E8EEF9; --suave:#9EB0CF; --linha:#1E3866;
+  --okfundo:#123A2A; --ok:#4CC984; --andfundo:#3A2C0A; --andamento:#F8C21C; color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:var(--display);font-size:16px;line-height:1.6;-webkit-font-smoothing:antialiased}
+h1,h2,h3{line-height:1.15;text-wrap:balance;margin:0}
+p{margin:0}
+a{color:inherit}
+:focus-visible{outline:3px solid var(--amarelo);outline-offset:3px;border-radius:6px}
+.miolo{max-width:1080px;margin:0 auto;padding-left:max(16px, env(safe-area-inset-left, 0px));padding-right:max(16px, env(safe-area-inset-right, 0px))}
+.rotulo{font-size:12.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--suave)}
+
+/* ---------- abertura ---------- */
+.abertura{background:var(--navy);color:#fff;position:relative;overflow:hidden;
+  margin-top:calc(-1 * env(safe-area-inset-top, 0px));padding-top:calc(env(safe-area-inset-top, 0px) + 28px);padding-bottom:64px}
+.abertura::after{content:"";position:absolute;right:-180px;top:-160px;width:520px;height:520px;border-radius:50%;
+  border:2px solid rgba(248,194,28,.45);pointer-events:none}
+.topo{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:48px;position:relative;z-index:1}
+.marca{display:flex;align-items:center;gap:12px;text-decoration:none}
+.marca .sol{width:44px;height:44px;border-radius:12px;background:var(--amarelo);display:grid;place-items:center;flex:none}
+.marca b{font-size:19px;line-height:1.05;font-weight:800}
+.marca b span{display:block;color:var(--amarelo)}
+.selo-dev{font-size:13px;font-weight:700;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.18);padding:6px 12px;border-radius:999px;display:flex;align-items:center;gap:8px}
+.selo-dev i{width:8px;height:8px;border-radius:50%;background:var(--amarelo);flex:none}
+.abertura-grade{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:48px;align-items:center;position:relative;z-index:1}
+.abertura h1{font-size:clamp(36px,6vw,60px);font-weight:800;letter-spacing:-.02em}
+.abertura h1 em{font-style:normal;color:var(--amarelo)}
+.abertura .lead{font-size:18px;color:#C7D3EA;margin-top:18px;max-width:34em}
+.botoes{display:flex;flex-wrap:wrap;gap:12px;margin-top:28px}
+.btn{display:inline-flex;align-items:center;gap:8px;font:inherit;font-weight:700;font-size:15px;padding:13px 20px;border-radius:14px;text-decoration:none;border:0;cursor:pointer}
+.btn-amarelo{background:var(--amarelo);color:var(--navy)}
+.btn-amarelo:hover{background:var(--amarelo2)}
+.btn-linha{background:transparent;color:#fff;border:1.5px solid rgba(255,255,255,.35)}
+.btn-linha:hover{border-color:#fff}
+.numeros{display:flex;flex-wrap:wrap;gap:28px;margin-top:36px;padding-top:24px;border-top:1px solid rgba(255,255,255,.14)}
+.numeros div{min-width:0}
+.numeros b{display:block;font-size:26px;font-weight:800;color:#fff;font-variant-numeric:tabular-nums}
+.numeros span{font-size:13px;color:#9FB2D6}
+
+/* QR */
+.qr-cartao{background:#fff;color:#0E1B33;border-radius:24px;padding:24px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:20px;align-items:center;
+  box-shadow:0 24px 60px rgba(0,0,0,.35)}
+.qr-cartao .qr{width:148px;height:148px;border-radius:12px;background:#fff;display:grid;place-items:center;border:1px solid #E1E7F1;overflow:hidden}
+.qr-cartao .qr img{width:100%;height:100%;display:block;image-rendering:pixelated}
+.qr-cartao h2{font-size:20px;font-weight:800}
+.qr-cartao p{font-size:14px;color:#5B6B86;margin-top:6px}
+.qr-link{display:flex;gap:6px;margin-top:12px;align-items:center;min-width:0}
+.qr-link code{font-family:var(--mono);font-size:11.5px;background:#EEF2F9;padding:6px 8px;border-radius:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1}
+.qr-link button{font:inherit;font-size:12.5px;font-weight:700;border:0;background:var(--navy);color:#fff;border-radius:8px;padding:6px 10px;cursor:pointer;flex:none}
+
+/* ---------- seções ---------- */
+section.bloco{padding-block:72px}
+.cabeca{max-width:640px;margin-bottom:36px}
+.cabeca h2{font-size:clamp(28px,4vw,38px);font-weight:800;letter-spacing:-.015em;margin-top:8px}
+.cabeca p{color:var(--suave);margin-top:12px;font-size:17px}
+
+/* demo */
+.demo-grade{display:grid;grid-template-columns:minmax(0,380px) minmax(0,1fr);gap:56px;align-items:center}
+.telefone{background:#14171F;border-radius:44px;padding:12px;box-shadow:0 30px 70px rgba(11,37,80,.28);max-width:100%}
+.ecra{background:var(--tela);color:var(--tela-fg);border-radius:34px;overflow:hidden;color-scheme:light}
+.ecra-topo{background:var(--navy);color:#fff;padding:22px 20px 64px;border-radius:0 0 26px 26px}
+.ecra-topo .linha1{display:flex;justify-content:space-between;align-items:center}
+.ecra-topo .mini-marca{display:flex;gap:8px;align-items:center;font-weight:800;font-size:14px;line-height:1.05}
+.ecra-topo .mini-marca .sol{width:30px;height:30px;border-radius:9px;background:var(--amarelo);display:grid;place-items:center}
+.ecra-topo .mini-marca span{display:block;color:var(--amarelo)}
+.online{font-size:12px;font-weight:700;background:rgba(255,255,255,.12);padding:4px 10px;border-radius:999px;display:flex;align-items:center;gap:6px}
+.online i{width:7px;height:7px;border-radius:50%;background:#3DDC84}
+.ecra-topo h3{font-size:24px;font-weight:800;margin-top:16px}
+.ecra-topo small{color:#C7D3EA;font-size:13px}
+.ecra-corpo{padding:0 14px 14px;margin-top:-48px;display:grid;gap:10px}
+.dois{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.mcard{background:var(--tela-card);border-radius:18px;padding:14px;box-shadow:0 4px 14px rgba(11,37,80,.07)}
+.mcard .ic{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;margin-bottom:8px}
+.mcard small{font-size:12px;color:var(--tela-suave);display:block}
+.mcard .val{font-size:30px;font-weight:800;letter-spacing:-.02em;font-variant-numeric:tabular-nums;line-height:1.15}
+.mcard .val sup{font-size:14px;font-weight:700;margin-left:2px}
+.mcard .sub{font-size:12px;color:var(--tela-suave)}
+.mtit{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+.mtit b{font-size:14px}
+.mtit span{font-size:11px;font-weight:700;color:#1E7F47;background:#E5F5EC;padding:2px 8px;border-radius:999px}
+.sensores{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.sensores div{background:var(--tela);border-radius:12px;padding:8px 4px;text-align:center;font-size:11.5px;color:var(--tela-suave);line-height:1.3}
+.sensores b{display:block;font-size:15px;color:var(--tela-fg);font-variant-numeric:tabular-nums}
+.abas-mini{display:flex;gap:4px;background:var(--tela);padding:3px;border-radius:10px}
+.abas-mini button{font:inherit;font-size:11.5px;font-weight:700;border:0;background:transparent;color:var(--tela-suave);padding:4px 9px;border-radius:8px;cursor:pointer}
+.abas-mini button[aria-pressed="true"]{background:var(--amarelo);color:var(--navy)}
+canvas.graf{width:100%;height:110px;display:block}
+.nav-mini{display:grid;grid-template-columns:repeat(4,1fr);background:var(--tela-card);border-top:1px solid var(--tela-linha);padding:10px 0 14px;text-align:center;font-size:11px;color:var(--tela-suave)}
+.nav-mini span:first-child{color:var(--navy);font-weight:800}
+.aviso-sim{font-size:12.5px;color:var(--suave);text-align:center;margin-top:12px}
+
+.lista-demo{display:grid;gap:22px}
+.lista-demo > div{display:grid;grid-template-columns:40px minmax(0,1fr);gap:14px}
+.lista-demo .ic{width:40px;height:40px;border-radius:12px;background:var(--card);border:1px solid var(--linha);display:grid;place-items:center}
+.lista-demo b{display:block;font-size:17px}
+.lista-demo p{color:var(--suave);font-size:15px}
+
+/* fluxo */
+.fluxo{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;counter-reset:passo}
+.passo{background:var(--card);border:1px solid var(--linha);border-radius:20px;padding:24px;position:relative}
+.passo .n{font-family:var(--mono);font-size:13px;color:var(--suave)}
+.passo h3{font-size:20px;font-weight:800;margin:10px 0 8px}
+.passo p{color:var(--suave);font-size:15px}
+.passo code{font-family:var(--mono);font-size:12.5px;background:var(--bg);padding:1px 6px;border-radius:6px}
+
+/* estação */
+.estacao{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:48px;align-items:center}
+.estacao svg{width:100%;height:auto;max-width:300px;display:block;margin:0 auto}
+.pecas{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.peca{background:var(--card);border:1px solid var(--linha);border-radius:16px;padding:16px 18px}
+.peca b{display:block;font-size:16px}
+.peca span{font-size:14px;color:var(--suave)}
+
+/* usos */
+.usos{display:flex;flex-wrap:wrap;gap:10px}
+.usos span{background:var(--card);border:1px solid var(--linha);padding:10px 16px;border-radius:999px;font-weight:600;font-size:15px}
+
+/* andamento */
+.andamento{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.col{background:var(--card);border:1px solid var(--linha);border-radius:20px;padding:24px}
+.col h3{font-size:18px;font-weight:800;display:flex;align-items:center;gap:10px;margin-bottom:14px}
+.pill{font-size:12px;font-weight:700;padding:3px 10px;border-radius:999px}
+.pill.ok{background:var(--okfundo);color:var(--ok)}
+.pill.and{background:var(--andfundo);color:var(--andamento)}
+.col ul{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.col li{display:grid;grid-template-columns:20px minmax(0,1fr);gap:10px;font-size:15px}
+.col li::before{content:"";width:10px;height:10px;border-radius:50%;margin-top:8px;background:var(--ok)}
+.col.prox li::before{background:transparent;border:2px solid var(--andamento)}
+.col li small{display:block;color:var(--suave);font-size:13.5px}
+
+footer{background:var(--navy);color:#C7D3EA;padding-block:40px calc(40px + env(safe-area-inset-bottom, 0px));font-size:14px}
+footer .miolo{display:flex;flex-wrap:wrap;justify-content:space-between;gap:16px}
+footer b{color:#fff}
+
+@media (max-width:860px){
+  .abertura-grade,.demo-grade,.estacao{grid-template-columns:minmax(0,1fr)}
+  .fluxo,.andamento{grid-template-columns:minmax(0,1fr)}
+  .telefone{max-width:380px;margin:0 auto}
+}
+@media (max-width:480px){
+  .qr-cartao{grid-template-columns:minmax(0,1fr);text-align:center}
+  .qr-cartao .qr{margin:0 auto}
+  .pecas{grid-template-columns:minmax(0,1fr)}
+  section.bloco{padding-block:52px}
+}
+@media (prefers-reduced-motion:no-preference){
+  .online i{animation:pulso 2s ease-in-out infinite}
+  @keyframes pulso{50%{opacity:.35}}
+}
+</style>
+</head>
+<body>
+
+<header class="abertura">
+  <div class="miolo">
+    <div class="topo">
+      <a class="marca" href="#inicio" aria-label="ClimaLab">
+        <span class="sol"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#0B2550" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></span>
+        <b>Clima<span>Lab</span></b>
+      </a>
+      <span class="selo-dev"><i></i>Projeto em desenvolvimento</span>
+    </div>
+
+    <div class="abertura-grade" id="inicio">
+      <div>
+        <p class="rotulo" style="color:#9FB2D6">Iniciação Científica · Cuiabá/MT</p>
+        <h1 style="margin-top:12px">O clima da sua lavoura, <em>em tempo real</em> no celular.</h1>
+        <p class="lead">Uma estação meteorológica de baixo custo mede a temperatura e a umidade do ar em três alturas e envia tudo para um aplicativo. Quando o tempo passa do limite, você recebe um aviso.</p>
+        <div class="botoes">
+          <a class="btn btn-amarelo" href="#demo">Ver o app funcionando</a>
+          <a class="btn btn-linha" href="#andamento">Como está o projeto</a>
+        </div>
+        <div class="numeros">
+          <div><b>3</b><span>sensores DHT22</span></div>
+          <div><b>15 s – 24 h</b><span>intervalo de leitura</span></div>
+          <div><b>31 dias</b><span>de histórico</span></div>
+        </div>
+      </div>
+
+      <aside class="qr-cartao" aria-labelledby="qrTitulo">
+        <div class="qr" id="qrCaixa"><img id="qrImg" alt="QR Code que abre esta página" width="148" height="148"></div>
+        <div style="min-width:0">
+          <h2 id="qrTitulo">Abra no celular</h2>
+          <p>Aponte a câmera para o código. A página abre direto, sem instalar nada e sem VPN.</p>
+          <div class="qr-link"><code id="qrTexto">—</code><button type="button" id="btnCopiar">Copiar</button></div>
+        </div>
+      </aside>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section class="bloco" id="demo">
+    <div class="miolo demo-grade">
+      <div>
+        <div class="telefone">
+          <div class="ecra">
+            <div class="ecra-topo">
+              <div class="linha1">
+                <div class="mini-marca"><span class="sol"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#0B2550" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></span><div>Clima<span>Lab</span></div></div>
+                <span class="online"><i></i>online</span>
+              </div>
+              <h3 id="dSaud">Olá!</h3>
+              <small>Monitoramento climático para a agricultura</small>
+            </div>
+            <div class="ecra-corpo">
+              <div class="dois">
+                <div class="mcard">
+                  <div class="ic" style="background:#FDEBDC"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#F0802A" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M14 14.8V4a2 2 0 1 0-4 0v10.8a4 4 0 1 0 4 0z"/></svg></div>
+                  <small>Temperatura média</small>
+                  <div class="val" id="dTemp">--</div>
+                  <div class="sub" id="dTempSub">&nbsp;</div>
+                </div>
+                <div class="mcard">
+                  <div class="ic" style="background:#E2EFFC"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#2B8BE6" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 2.7s6 6.4 6 11a6 6 0 0 1-12 0c0-4.6 6-11 6-11z"/></svg></div>
+                  <small>Umidade média</small>
+                  <div class="val" id="dUmid">--</div>
+                  <div class="sub" id="dUmidSub">&nbsp;</div>
+                </div>
+              </div>
+              <div class="mcard">
+                <div class="mtit"><b>Sensores por altura</b><span>3 DHT22 ativos</span></div>
+                <div class="sensores">
+                  <div>Topo<b id="sTopo">--</b><span id="uTopo">--</span></div>
+                  <div>Meio<b id="sMeio">--</b><span id="uMeio">--</span></div>
+                  <div>Base<b id="sBase">--</b><span id="uBase">--</span></div>
+                </div>
+              </div>
+              <div class="mcard">
+                <div class="mtit"><b id="gTitulo">Temperatura</b>
+                  <div class="abas-mini" role="group" aria-label="Período do gráfico">
+                    <button type="button" data-p="dia" aria-pressed="true">Dia</button>
+                    <button type="button" data-p="semana" aria-pressed="false">Semana</button>
+                    <button type="button" data-p="mes" aria-pressed="false">Mês</button>
+                  </div>
+                </div>
+                <canvas class="graf" id="graf" aria-label="Gráfico de temperatura simulada"></canvas>
+              </div>
+            </div>
+            <div class="nav-mini" aria-hidden="true"><span>Início</span><span>Gráficos</span><span>Alertas</span><span>Ajustes</span></div>
+          </div>
+        </div>
+        <p class="aviso-sim">Dados simulados para demonstração. Os dados reais ficam protegidos no servidor.</p>
+      </div>
+
+      <div>
+        <div class="cabeca">
+          <p class="rotulo">O aplicativo</p>
+          <h2>Quatro telas, tudo o que o produtor precisa ver</h2>
+        </div>
+        <div class="lista-demo">
+          <div><span class="ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 11l9-8 9 8v10H3z"/></svg></span><div><b>Início</b><p>Temperatura e umidade médias ao vivo, e a leitura de cada sensor no topo, no meio e na base.</p></div></div>
+          <div><span class="ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 3v18h18M7 15l4-4 3 3 5-6"/></svg></span><div><b>Gráficos</b><p>Variação por dia, semana ou mês, com mínimo, média e máximo para achar padrões do clima.</p></div></div>
+          <div><span class="ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10 21h4"/></svg></span><div><b>Alertas</b><p>Você define os limites e recebe uma notificação no celular em calor extremo, ar seco ou umidade alta que favorece fungos.</p></div></div>
+          <div><span class="ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg></span><div><b>Ajustes</b><p>Escolha de quanto em quanto tempo a estação mede. O Arduino passa a seguir a nova configuração sozinho.</p></div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="bloco" id="como" style="padding-top:0">
+    <div class="miolo">
+      <div class="cabeca">
+        <p class="rotulo">Como funciona</p>
+        <h2>Do sensor ao celular em três passos</h2>
+      </div>
+      <div class="fluxo">
+        <article class="passo"><span class="n">passo 1</span><h3>A estação mede</h3><p>Três sensores DHT22 leem o ar em alturas diferentes. O Arduino tira a média e grava uma cópia no cartão microSD, que funciona até sem internet.</p></article>
+        <article class="passo"><span class="n">passo 2</span><h3>O servidor guarda</h3><p>Pelo Wi-Fi, a leitura vai para um servidor caseiro com um código secreto. Ele guarda o histórico e responde com o próximo intervalo de medição.</p></article>
+        <article class="passo"><span class="n">passo 3</span><h3>O app mostra e avisa</h3><p>O aplicativo atualiza a cada 10 segundos. Se um limite for ultrapassado, chega uma notificação push no celular.</p></article>
+      </div>
+    </div>
+  </section>
+
+  <section class="bloco" id="estacao" style="padding-top:0">
+    <div class="miolo estacao">
+      <svg viewBox="0 0 260 340" role="img" aria-labelledby="svgT">
+        <title id="svgT">Desenho da estação: mastro de PVC com sensores na base, no meio e no topo</title>
+        <rect x="118" y="20" width="24" height="290" rx="6" fill="var(--linha)"/>
+        <rect x="60" y="306" width="140" height="14" rx="7" fill="var(--suave)" opacity=".5"/>
+        <g font-family="Plus Jakarta Sans, sans-serif" font-size="13" font-weight="700" fill="var(--fg)">
+          <rect x="146" y="42" width="34" height="44" rx="6" fill="#F8C21C"/><line x1="142" y1="64" x2="146" y2="64" stroke="var(--suave)" stroke-width="2"/>
+          <text x="190" y="62">Topo</text><text x="190" y="78" font-weight="500" font-size="11.5" fill="var(--suave)">DHT22</text>
+          <rect x="146" y="140" width="34" height="44" rx="6" fill="#F8C21C"/><line x1="142" y1="162" x2="146" y2="162" stroke="var(--suave)" stroke-width="2"/>
+          <text x="190" y="160">Meio</text><text x="190" y="176" font-weight="500" font-size="11.5" fill="var(--suave)">DHT22</text>
+          <rect x="146" y="238" width="34" height="44" rx="6" fill="#F8C21C"/><line x1="142" y1="260" x2="146" y2="260" stroke="var(--suave)" stroke-width="2"/>
+          <text x="190" y="258">Base</text><text x="190" y="274" font-weight="500" font-size="11.5" fill="var(--suave)">DHT22</text>
+          <rect x="22" y="196" width="88" height="62" rx="10" fill="#0B2550"/>
+          <text x="66" y="222" text-anchor="middle" fill="#FFFFFF" font-size="12">Arduino</text>
+          <text x="66" y="240" text-anchor="middle" fill="#F8C21C" font-size="11">+ Wi-Fi + SD</text>
+          <line x1="110" y1="226" x2="118" y2="226" stroke="var(--suave)" stroke-width="2"/>
+        </g>
+      </svg>
+      <div>
+        <div class="cabeca">
+          <p class="rotulo">A estação</p>
+          <h2>Peças baratas, montadas num mastro de PVC</h2>
+          <p>Medir em três alturas mostra como o ar muda do chão até a copa das plantas, o que importa para a evaporação e a irrigação.</p>
+        </div>
+        <div class="pecas">
+          <div class="peca"><b>Arduino UNO</b><span>lê os sensores e calcula as médias</span></div>
+          <div class="peca"><b>ESP-01</b><span>módulo Wi-Fi que envia as leituras</span></div>
+          <div class="peca"><b>3 × DHT22</b><span>temperatura (−40 a 80 °C) e umidade (0 a 100 %)</span></div>
+          <div class="peca"><b>microSD + RTC</b><span>cópia de segurança com data e hora</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="bloco" id="usos" style="padding-top:0">
+    <div class="miolo">
+      <div class="cabeca">
+        <p class="rotulo">Onde usar</p>
+        <h2>Feito para o campo, útil em qualquer ambiente controlado</h2>
+      </div>
+      <div class="usos">
+        <span>Lavouras e irrigação</span><span>Estufas</span><span>Viveiros de mudas</span><span>Armazéns de grãos</span>
+        <span>Granjas e conforto animal</span><span>Laboratórios</span><span>Salas de servidores</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="bloco" id="andamento" style="padding-top:0">
+    <div class="miolo">
+      <div class="cabeca">
+        <p class="rotulo">Andamento · novembro de 2026</p>
+        <h2>Como está ficando o projeto</h2>
+        <p>A versão beta já está no ar e recebendo leituras da estação.</p>
+      </div>
+      <div class="andamento">
+        <div class="col">
+          <h3>Pronto <span class="pill ok">funcionando</span></h3>
+          <ul>
+            <li><div>Estação com 3 sensores e backup no cartão<small>Arduino UNO, ESP-01, DHT22, microSD e relógio</small></div></li>
+            <li><div>App com Início, Gráficos, Alertas e Ajustes<small>atualiza sozinho a cada 10 segundos</small></div></li>
+            <li><div>Alertas por notificação no celular<small>limites de temperatura e umidade escolhidos pelo usuário</small></div></li>
+            <li><div>Login, contas e recuperação de senha por e-mail</div></li>
+            <li><div>Privacidade conforme a LGPD<small>exportar dados, baixar leituras em planilha e excluir conta</small></div></li>
+            <li><div>Instalável como aplicativo no celular e no PC</div></li>
+          </ul>
+        </div>
+        <div class="col prox">
+          <h3>Próximos passos <span class="pill and">em andamento</span></h3>
+          <ul>
+            <li><div>Só o administrador muda alertas e intervalo</div></li>
+            <li><div>Manter o login depois que o servidor reinicia</div></li>
+            <li><div>Reenviar as leituras que ficaram só no cartão</div></li>
+            <li><div>Mínimo e máximo reais da umidade nos gráficos</div></li>
+            <li><div>Testes automáticos e calibração dos sensores em campo</div></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="miolo">
+    <div><b>ClimaLab</b> · Estação meteorológica em escala reduzida<br>Projeto de Iniciação Científica "Construção e Calibração de Evaporímetro Automatizado"</div>
+    <div>Cuiabá/MT · 2026</div>
+  </div>
+</footer>
+
+<script src="qrcode.js"></script>
+<script>
+'use strict';
+// ---------- QR Code: sempre o endereço em que o site foi aberto (o seu domínio) ----------
+(function () {
+  const url = location.protocol.startsWith('http') ? location.origin + '/' : '';
+  const texto = document.getElementById('qrTexto');
+  texto.textContent = url || 'Abra pelo endereço do site para ver o código';
+  if (url && typeof qrcode === 'function') {
+    try { const q = qrcode(0, 'M'); q.addData(url); q.make(); document.getElementById('qrImg').src = q.createDataURL(6, 2); } catch (e) {}
+  }
+  document.getElementById('btnCopiar').addEventListener('click', () => {
+    if (!url) return;
+    const pronto = () => { const b = document.getElementById('btnCopiar'); b.textContent = 'Copiado'; setTimeout(() => { b.textContent = 'Copiar'; }, 1800); };
+    const selecionar = () => { const r = document.createRange(); r.selectNodeContents(texto); const s = getSelection(); s.removeAllRanges(); s.addRange(r); };
+    try { navigator.clipboard.writeText(url).then(pronto, selecionar); } catch (e) { selecionar(); }
+  });
+})();
+
+// ---------- Demo do app (mesma simulação do modo demonstração do ClimaLab) ----------
+const clima = ts => {
+  const d = new Date(ts), h = d.getHours() + d.getMinutes() / 60;
+  const dia = Math.floor(ts / 864e5);
+  const base = 27 + 3 * Math.sin(dia * 1.7);
+  const t = base + 6 * Math.sin((h - 9) / 24 * 2 * Math.PI) + Math.sin(ts / 9e5) * .6;
+  const u = Math.max(18, Math.min(92, 62 - (t - 27) * 3.2 + Math.cos(dia) * 6));
+  return { t: +t.toFixed(1), u: +u.toFixed(1) };
+};
+const virg = n => n.toFixed(1).replace('.', ',');
+const $ = id => document.getElementById(id);
+
+function atualizar() {
+  const agora = Date.now(), c = clima(agora), h = new Date().getHours();
+  $('dSaud').textContent = h < 12 ? 'Bom dia!' : h < 18 ? 'Boa tarde!' : 'Boa noite!';
+  $('dTemp').innerHTML = virg(c.t) + '<sup>°C</sup>';
+  $('dUmid').innerHTML = Math.round(c.u) + '<sup>%</sup>';
+  $('dTempSub').textContent = c.t >= 35 ? 'Muito quente' : c.t >= 30 ? 'Quente' : c.t >= 22 ? 'Agradável' : 'Fresco';
+  $('dUmidSub').textContent = c.u < 20 ? 'Emergência (seca)' : c.u < 30 ? 'Atenção: ar seco' : c.u < 60 ? 'Adequada' : 'Ar úmido';
+  const s = [[c.t - .5, c.u - 1], [c.t, c.u], [c.t + .5, c.u + 2]];
+  [['Topo', 0], ['Meio', 1], ['Base', 2]].forEach(([n, i]) => { $('s' + n).textContent = virg(s[i][0]) + '°'; $('u' + n).textContent = Math.round(s[i][1]) + '%'; });
+}
+
+let periodo = 'dia';
+function serie(p) {
+  const [janela, bloco] = { dia: [864e5, 18e5], semana: [6048e5, 108e5], mes: [2592e6, 864e5] }[p];
+  const out = [], ag = Date.now();
+  for (let ts = Math.floor((ag - janela) / bloco) * bloco; ts <= ag; ts += bloco) {
+    const c = clima(ts + bloco / 2);
+    if (p === 'mes') c.t = +((clima(ts + 6 * 36e5).t + clima(ts + 15 * 36e5).t) / 2).toFixed(1);
+    out.push({ ts, t: c.t });
+  }
+  return out;
+}
+function desenhar() {
+  const cv = $('graf'), dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  if (!W) return;
+  cv.width = W * dpr; cv.height = H * dpr;
+  const c = cv.getContext('2d'); c.scale(dpr, dpr);
+  const d = serie(periodo), v = d.map(x => x.t);
+  let mn = Math.min(...v), mx = Math.max(...v); const f = Math.max(1, (mx - mn) * .15); mn -= f; mx += f;
+  const pad = { l: 4, r: 4, t: 8, b: 18 };
+  const x = i => pad.l + i * (W - pad.l - pad.r) / (d.length - 1);
+  const y = t => pad.t + (1 - (t - mn) / (mx - mn)) * (H - pad.t - pad.b);
+  const g = c.createLinearGradient(0, pad.t, 0, H - pad.b); g.addColorStop(0, '#F0802A55'); g.addColorStop(1, '#F0802A00');
+  c.beginPath(); d.forEach((p, i) => i ? c.lineTo(x(i), y(p.t)) : c.moveTo(x(i), y(p.t)));
+  c.lineTo(x(d.length - 1), H - pad.b); c.lineTo(x(0), H - pad.b); c.closePath(); c.fillStyle = g; c.fill();
+  c.beginPath(); d.forEach((p, i) => i ? c.lineTo(x(i), y(p.t)) : c.moveTo(x(i), y(p.t)));
+  c.strokeStyle = '#F0802A'; c.lineWidth = 2.5; c.lineJoin = 'round'; c.stroke();
+  const ult = d[d.length - 1]; c.fillStyle = '#F0802A'; c.beginPath(); c.arc(x(d.length - 1), y(ult.t), 3.5, 0, 7); c.fill();
+  c.fillStyle = '#5B6B86'; c.font = '10.5px "Plus Jakarta Sans", sans-serif'; c.textAlign = 'center';
+  for (let k = 0; k < 4; k++) {
+    const i = Math.round(k * (d.length - 1) / 3), dt = new Date(d[i].ts);
+    const txt = periodo === 'dia' ? dt.getHours() + 'h' : periodo === 'semana' ? dt.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '') : dt.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
+    c.fillText(txt, Math.min(Math.max(x(i), 14), W - 14), H - 4);
+  }
+  const nomes = { dia: 'Últimas 24 horas', semana: 'Últimos 7 dias', mes: 'Últimos 30 dias' };
+  $('gTitulo').textContent = nomes[periodo];
+}
+document.querySelectorAll('.abas-mini button').forEach(b => b.addEventListener('click', () => {
+  periodo = b.dataset.p;
+  document.querySelectorAll('.abas-mini button').forEach(o => o.setAttribute('aria-pressed', String(o === b)));
+  desenhar();
+}));
+window.addEventListener('resize', desenhar);
+atualizar(); desenhar();
+setInterval(() => { atualizar(); desenhar(); }, 10000);
+</script>
+</body>
+</html>

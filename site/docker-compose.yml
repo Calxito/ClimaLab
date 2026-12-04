@@ -1,0 +1,36 @@
+# ClimaLab - SITE de apresentação, público pela Cloudflare Tunnel (sem VPN, sem abrir porta no roteador)
+# Subir:  docker compose up -d        (o token fica no arquivo .env, criado pelo configurar_tunnel.sh)
+#
+# Nenhuma porta é aberta no servidor: o "tunnel" liga para a Cloudflare por dentro
+# e entrega as visitas ao "web", que só existe na rede interna destes dois containers.
+
+x-logs: &logs
+  logging:
+    driver: json-file
+    options:
+      max-size: "5m"
+      max-file: "3"
+
+services:
+  web:
+    image: caddy:2-alpine
+    container_name: climalab-site
+    restart: unless-stopped
+    <<: *logs
+    volumes:
+      - ./www:/srv:ro
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+    security_opt:
+      - no-new-privileges:true
+
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    container_name: climalab-tunnel
+    restart: unless-stopped
+    <<: *logs
+    depends_on: [web]
+    command: tunnel --no-autoupdate run
+    environment:
+      - TUNNEL_TOKEN=${TUNNEL_TOKEN:?Falta o token. Rode: bash configurar_tunnel.sh}
+    security_opt:
+      - no-new-privileges:true
