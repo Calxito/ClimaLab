@@ -13,7 +13,7 @@ x-logs: &logs
 
 services:
   web:
-    image: caddy:2-alpine
+    image: caddy:2.11.9-alpine   # versão fixa
     container_name: climalab-site-temp
     restart: unless-stopped
     <<: *logs
@@ -24,7 +24,7 @@ services:
       - no-new-privileges:true
 
   tunnel:
-    image: cloudflare/cloudflared:latest
+    image: cloudflare/cloudflared:2026.12.2   # versão fixa: atualize de propósito, testando antes
     container_name: climalab-tunnel-temp
     restart: unless-stopped
     <<: *logs

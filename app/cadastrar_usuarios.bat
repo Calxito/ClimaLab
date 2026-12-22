@@ -111,7 +111,15 @@ rem ---- Pergunta um valor. Enter = valor do .env (se existir). Sem .env, o camp
 rem      Uso: call :perguntar NOME_DA_VARIAVEL "Texto da pergunta"
 :perguntar
 call set "PADRAO=%%PADRAO_%~1%%"
+set "TENTATIVAS=0"
 :perguntar_de_novo
+set /a TENTATIVAS+=1
+if %TENTATIVAS% gtr 5 (
+  echo.
+  echo [ERRO] Campo vazio muitas vezes. Rode o .bat de novo.
+  pause
+  exit 1
+)
 set "%~1="
 if defined PADRAO (
   set /p "%~1=%~2 (Enter = %PADRAO%): "

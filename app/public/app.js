@@ -143,13 +143,27 @@ $('formRedefinir').onsubmit = async e => {
 };
 
 // ---------- Conta e painel do administrador ----------
+// Só o administrador muda alertas e período (o servidor também confere e responde 403).
+let souAdmin = false;
+const CAMPOS_ADMIN = ['aAtivo', 'aTmax', 'aTmin', 'aUmin', 'aUmax', 'aTopico', 'intervaloCustom'];
+function aplicarPermissoes() {
+  const bloquear = !DEMO && !souAdmin;
+  CAMPOS_ADMIN.forEach(id => { const el = $(id); if (el) el.disabled = bloquear; });
+  document.querySelectorAll('#chipsIntervalo .chip').forEach(c => { c.disabled = bloquear; });
+}
+function avisoSoAdmin() {
+  if (DEMO || souAdmin) return false;
+  toast('Só o administrador pode mudar os alertas e o período de leitura'); return true;
+}
 async function carregarConta() {
   if (DEMO) return;
   $('cardAdmin').hidden = true; // só aparece de novo se o servidor confirmar que é admin
+  souAdmin = false; aplicarPermissoes();
   try {
     const eu = await api('/api/eu');
     $('iEmail').textContent = eu.email || 'não cadastrado';
     $('cardAdmin').hidden = !eu.admin;
+    souAdmin = !!eu.admin; aplicarPermissoes();
     if (eu.admin) carregarUsuarios();
   } catch {}
 }
@@ -506,7 +520,10 @@ $('abasPeriodo').onclick = e => { const b = e.target.closest('button'); if (!b) 
 // ---------- Alertas ----------
 function preencherFormAlertas() {
   const a = config.alertas; $('aAtivo').checked = a.ativo; $('aTmax').value = a.tempMax; $('aTmin').value = a.tempMin;
-  $('aUmin').value = a.umidMin; $('aUmax').value = a.umidMax; $('aTopico').value = a.ntfyTopico || '';
+  $('aUmin').value = a.umidMin; $('aUmax').value = a.umidMax;
+  // Para quem não é admin o servidor não manda o tópico (só diz se está configurado)
+  $('aTopico').value = a.ntfyTopico || '';
+  $('aTopico').placeholder = (!souAdmin && !DEMO && a.ntfyConfigurado) ? 'configurado pelo administrador' : 'ex.: climalab-estacao-8472xk';
 }
 function preencherAlertas(lista) {
   // monta com textContent (nunca innerHTML com dados vindos do servidor)
@@ -521,6 +538,7 @@ function preencherAlertas(lista) {
   }));
 }
 async function salvarAlertas() {
+  if (avisoSoAdmin()) return false;
   // Campo vazio NÃO pode virar 0 (com o + unário, '' vira 0 e o alerta dispararia o tempo todo)
   const num = id => { const v = $(id).value.trim(); return v === '' ? NaN : Number(v.replace(',', '.')); };
   const alertas = { ativo: $('aAtivo').checked, tempMax: num('aTmax'), tempMin: num('aTmin'), umidMin: num('aUmin'), umidMax: num('aUmax'), ntfyTopico: $('aTopico').value.trim() };
@@ -557,6 +575,7 @@ $('chipsIntervalo').onclick = e => { const b = e.target.closest('.chip'); if (!b
 $('intervaloCustom').oninput = e => { intervaloEscolhido = +e.target.value; marcarChip(); };
 function marcarChip() { document.querySelectorAll('#chipsIntervalo .chip').forEach(c => c.classList.toggle('ativo', +c.dataset.s === (intervaloEscolhido ?? config?.intervalo))); }
 async function salvarIntervalo() {
+  if (avisoSoAdmin()) return;
   const s = intervaloEscolhido ?? config?.intervalo;
   if (!(s >= 15)) return toast('O período mínimo é 15 segundos');
   try { config = await postJSON('/api/config', { intervalo: s });

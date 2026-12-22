@@ -127,9 +127,8 @@ void lerSensores() {
   }
 }
 
-// ---------- Monta "&t1=..&u1=.." só dos sensores que funcionaram ----------
+// ---------- Acrescenta "&t1=..&u1=.." (só dos sensores que funcionaram) no fim de buf ----------
 void montarParametros(char* buf, size_t tam) {
-  buf[0] = 0;
   char t[8], u[8], parte[32];
   for (int i = 0; i < 3; i++) {
     if (!ok[i]) continue;
@@ -143,12 +142,12 @@ void montarParametros(char* buf, size_t tam) {
 // Devolve: >0 = intervalo em s | -1 = salvo, sem intervalo | 0 = não conectou
 //          -2 = token recusado | -3 = servidor recusou (400, 404, 500...)
 long enviarAoServidor() {
-  char params[100];
-  montarParametros(params, sizeof(params));
-
+  // Monta o pedido direto em req (sem buffer extra: o UNO tem só 2 KB de RAM)
   char req[220];
-  snprintf(req, sizeof(req), "GET /api/leitura?k=%s%s&sd=%d HTTP/1.0\r\nHost: %s\r\n\r\n",
-           TOKEN_DISPOSITIVO, params, sdOk ? 1 : 0, SERVIDOR_IP);
+  snprintf(req, sizeof(req), "GET /api/leitura?k=%s", TOKEN_DISPOSITIVO);
+  montarParametros(req, sizeof(req));
+  size_t usado = strlen(req);
+  snprintf(req + usado, sizeof(req) - usado, "&sd=%d HTTP/1.0\r\nHost: %s\r\n\r\n", sdOk ? 1 : 0, SERVIDOR_IP);
 
   char cmd[64];
   snprintf(cmd, sizeof(cmd), "AT+CIPSTART=\"TCP\",\"%s\",%d", SERVIDOR_IP, SERVIDOR_PORTA);
