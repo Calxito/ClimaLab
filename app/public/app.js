@@ -150,6 +150,16 @@ function aplicarPermissoes() {
   const bloquear = !DEMO && !souAdmin;
   CAMPOS_ADMIN.forEach(id => { const el = $(id); if (el) el.disabled = bloquear; });
   document.querySelectorAll('#chipsIntervalo .chip').forEach(c => { c.disabled = bloquear; });
+  // aviso visível no topo dos cartões de alertas e de período
+  ['aAtivo', 'chipsIntervalo'].forEach(id => {
+    const card = $(id)?.closest('.card'); if (!card) return;
+    let aviso = card.querySelector('.aviso-admin');
+    if (bloquear && !aviso) {
+      aviso = document.createElement('p'); aviso.className = 'aviso-admin';
+      aviso.textContent = '🔒 Só o administrador pode alterar estas configurações.';
+      card.prepend(aviso);
+    } else if (!bloquear && aviso) aviso.remove();
+  });
 }
 function avisoSoAdmin() {
   if (DEMO || souAdmin) return false;
