@@ -1,5 +1,8 @@
 # ClimaLab - app + HTTPS (Caddy)
 # Subir:   docker compose up -d --build
+#
+# Os valores ${...} vem do arquivo .env desta pasta (o docker compose le sozinho).
+# Modelo: .env.exemplo. O .env tem dados da sua casa e NAO vai para o GitHub.
 
 # Registros (logs) com descarte automático: no máximo 3 arquivos de 5 MB por container.
 # A Política de Privacidade promete isso (LGPD: guardar só o necessário).
@@ -19,10 +22,17 @@ services:
     environment:
       - COOKIE_SEGURO=1        # cookie de login só trafega por HTTPS
       - CONFIAR_PROXY=1        # está atrás do Caddy
+      # Endereço do Tailscale e convite: o server.js entrega esses valores ao navegador em /config.js
+      - ENDERECO_TAILSCALE=${ENDERECO_TAILSCALE:-}
+      - CONVITE_TAILSCALE=${CONVITE_TAILSCALE:-}
     volumes:
       - ./dados:/app/dados     # leituras, configurações e senhas (hash) ficam aqui
+    # IMPORTANTE: o Docker abre as portas passando POR CIMA do firewall (ufw).
+    # Se escrever só "4411:3001", a porta fica aberta em TODAS as redes do servidor
+    # (inclusive Tailscale e qualquer VPN). Por isso a porta é presa ao IP da rede
+    # de casa (SERVER_IP do .env): só quem está no Wi-Fi/cabo de casa alcança.
     ports:
-      - "4411:3001"            # porta do Arduino (só na rede local - NÃO abra no roteador)
+      - "${SERVER_IP:?defina SERVER_IP no .env}:4411:3001"   # porta do Arduino (só na rede local - NÃO abra no roteador)
       - "127.0.0.1:3030:3000"  # app: só acessível de dentro do próprio servidor (Tailscale)
     read_only: true
     security_opt:
@@ -30,13 +40,15 @@ services:
     cap_drop: [ALL]
 
   caddy:
-    image: caddy:2-alpine
+    image: caddy:2.11.9-alpine   # versão fixa: atualize de propósito, testando antes
     container_name: climalab-caddy
     restart: unless-stopped
     <<: *logs
     depends_on: [climalab]
+    environment:
+      - SERVER_IP=${SERVER_IP:?defina SERVER_IP no .env}   # usado no Caddyfile como {$SERVER_IP}
     ports:
-      - "4566:4566"            # HTTPS do ClimaLab na rede de casa
+      - "${SERVER_IP:?defina SERVER_IP no .env}:4566:4566"   # HTTPS do ClimaLab, só na rede de casa (veja o aviso acima)
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data

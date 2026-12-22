@@ -332,6 +332,30 @@ function registrarFalha(chave) {
   tentativas.set(chave, { n, ate: Date.now() + 15 * 60e3 });
   return n;
 }
+// Atraso crescente por CONTA (vindo de qualquer IP). Em vez de travar a conta (o que deixaria qualquer
+// pessoa bloquear o login de outra), depois de 5 erros as tentativas dessa conta entram numa fila:
+// uma de cada vez, com espera de 2 s, 3 s, ... até 10 s. O dono ainda entra; quem tenta adivinhar fica lento.
+const filaLogin = new Map();               // usuario -> horário livre para a próxima tentativa
+const esperar = ms => new Promise(ok => setTimeout(ok, ms));
+async function atrasoDaConta(usuario) {
+  const t = tentativas.get('u:' + usuario);
+  const n = t && t.ate > Date.now() ? t.n : 0;
+  if (n < 5) return true;
+  const agora = Date.now();
+  const vez = Math.max(agora, filaLogin.get(usuario) || 0);
+  if (vez - agora > 60e3) return false;    // fila longa demais: pede para tentar daqui a pouco
+  filaLogin.set(usuario, vez + Math.min(n - 3, 10) * 1000);
+  await esperar(vez - agora);
+  return true;
+}
+setInterval(() => { const agora = Date.now(); for (const [k, v] of filaLogin) if (v < agora) filaLogin.delete(k); }, 600e3).unref();
+// Apaga os contadores de erro de uma conta (senha nova pelo código, conta excluída)
+function liberarBloqueiosDaConta(usuario) {
+  const conta = usuario.toLowerCase();
+  for (const k of tentativas.keys())
+    if (k === 'u:' + conta || k === 'conta:' + usuario || k.startsWith('ui:' + conta + '|')) tentativas.delete(k);
+  filaLogin.delete(conta);
+}
 function lerCookie(req, nome) {
   const m = (req.headers.cookie || '').match(new RegExp('(?:^|;\\s*)' + nome + '=([^;]+)'));
   return m ? m[1] : null;
@@ -399,13 +423,17 @@ const servidorApp = http.createServer(async (req, res) => {
       const { usuario: u, senha } = await lerJSON(req);
       const digitado = String(u || '').slice(0, 254);
       const usuario = acharPorIdentificador(digitado)?.usuario || digitado;   // aceita o usuário ou o e-mail
-      // bloqueio por IP E por usuário: 5 erros = 15 minutos
-      const chaves = ['ip:' + ipDe(req), 'u:' + usuario.toLowerCase()];
+      // bloqueio por IP e por usuário+IP: 5 erros = 15 minutos.
+      // Por conta (de qualquer IP): atraso crescente, sem travar o dono da conta.
+      const ip = ipDe(req), conta = usuario.toLowerCase();
+      const chaves = ['ip:' + ip, 'ui:' + conta + '|' + ip];
       const ate = Math.max(...chaves.map(bloqueado));
       if (ate) return enviar(res, 429, { erro: `Muitas tentativas. Tente de novo em ${Math.ceil((ate - Date.now()) / 60000)} min.` });
-      if (!senhaConfere(usuario, senha)) {
+      if (!await atrasoDaConta(conta)) return enviar(res, 429, { erro: 'Muitas tentativas nesta conta. Tente de novo em 1 min.' });
+      if (!await senhaConfere(usuario, senha)) {
         const n = Math.max(...chaves.map(registrarFalha));
-        console.log(`[SEGURANÇA] Login falhou (${n}x) para "${usuario.replace(/[^\w.-]/g, '?')}" de ${ipDe(req)}`);
+        const nConta = registrarFalha('u:' + conta);
+        console.log(`[SEGURANÇA] Login falhou (${n}x deste IP, ${nConta}x na conta) para "${usuario.replace(/[^\w.-]/g, '?')}" de ${ip}`);
         return enviar(res, 401, { erro: 'Usuário ou senha incorretos' });
       }
       chaves.forEach(k => tentativas.delete(k));
@@ -450,9 +478,10 @@ const servidorApp = http.createServer(async (req, res) => {
       if (!pendente || pendente.expira < Date.now() || pendente.tentativas >= 5) return invalido();
       if (!iguais(hashCodigo(codigo), pendente.hash)) { pendente.tentativas++; return invalido(); }
       codigosReset.delete(u.usuario);
-      modificarSegredos(sg => { const x = sg.usuarios.find(y => y.usuario === u.usuario); if (x) Object.assign(x, novoHash(nova)); });
+      const h = await novoHash(nova);
+      modificarSegredos(sg => { const x = sg.usuarios.find(y => y.usuario === u.usuario); if (x) Object.assign(x, h); });
       for (const [k, x] of sessoes) if (x.usuario === u.usuario) sessoes.delete(k);    // desconecta todos os aparelhos
-      tentativas.delete('u:' + u.usuario.toLowerCase());                               // libera o bloqueio de login
+      liberarBloqueiosDaConta(u.usuario);                                              // libera o bloqueio de login
       console.log(`[SENHA] Conta "${u.usuario}" criou uma nova senha pelo código do e-mail`);
       return enviar(res, 200, { ok: true });
     }
@@ -485,16 +514,29 @@ const servidorApp = http.createServer(async (req, res) => {
                    observacao: 'A senha é guardada só como hash irreversível (scrypt) e por isso não aparece aqui.' },
           aceiteTermos: aceites[s.usuario] || null,
           sessoesAtivas: minhas,
-          configuracoesDaEstacao: config,
+          configuracoesDaEstacao: configPara(s.usuario),
           leituras: { quantidade: leituras.length, guardadasPor: '31 dias', exportar: '/api/leituras.csv' }
         }, 'application/json', { 'Content-Disposition': `attachment; filename="climalab-meus-dados.json"` });
       }
 
+      // Senha atual pedida em "trocar senha" e "excluir conta": mesmo limite do login (5 erros = 15 min)
+      const conferirSenhaAtual = async senha => {
+        const chaves = ['ip:' + ipDe(req), 'conta:' + s.usuario];
+        const ate = Math.max(...chaves.map(bloqueado));
+        if (ate) { enviar(res, 429, { erro: `Muitas tentativas. Tente de novo em ${Math.ceil((ate - Date.now()) / 60000)} min.` }); return false; }
+        if (await senhaConfere(s.usuario, senha)) { tentativas.delete('conta:' + s.usuario); return true; }
+        const n = Math.max(...chaves.map(registrarFalha));
+        console.log(`[SEGURANÇA] Senha atual errada (${n}x) na conta "${s.usuario}" de ${ipDe(req)}`);
+        enviar(res, 401, { erro: 'Senha atual incorreta' });
+        return false;
+      };
+
       if (rota === '/api/senha' && req.method === 'POST') {
         const { atual, nova } = await lerJSON(req);
-        if (!senhaConfere(s.usuario, atual)) return enviar(res, 401, { erro: 'Senha atual incorreta' });
+        if (!await conferirSenhaAtual(atual)) return;
         if (typeof nova !== 'string' || nova.length < 8 || nova.length > 200) return enviar(res, 400, { erro: 'A nova senha precisa ter de 8 a 200 caracteres' });
-        modificarSegredos(sg => { const u = sg.usuarios.find(x => x.usuario === s.usuario); if (u) Object.assign(u, novoHash(nova)); });
+        const h = await novoHash(nova);
+        modificarSegredos(sg => { const u = sg.usuarios.find(x => x.usuario === s.usuario); if (u) Object.assign(u, h); });
         const meu = lerCookie(req, 'climalab_sessao');
         for (const [k, x] of sessoes) if (x.usuario === s.usuario && k !== meu) sessoes.delete(k);   // desconecta outros aparelhos
         console.log(`[SEGURANÇA] Senha alterada por "${s.usuario}"`);
@@ -504,9 +546,10 @@ const servidorApp = http.createServer(async (req, res) => {
       if (rota === '/api/excluir-conta' && req.method === 'POST') {
         // Eliminação (LGPD art. 18, VI): apaga a conta, o aceite e as sessões na hora
         const { senha } = await lerJSON(req);
-        if (!senhaConfere(s.usuario, senha)) return enviar(res, 401, { erro: 'Senha incorreta' });
+        if (!await conferirSenhaAtual(senha)) return;
         modificarSegredos(sg => { sg.usuarios = sg.usuarios.filter(x => x.usuario !== s.usuario); });
         delete aceites[s.usuario]; salvarAceites();
+        codigosReset.delete(s.usuario); liberarBloqueiosDaConta(s.usuario);   // código de "esqueci a senha" deixa de valer
         for (const [k, x] of sessoes) if (x.usuario === s.usuario) sessoes.delete(k);
         console.log(`[LGPD] Conta "${s.usuario}" excluída a pedido do titular`);
         return enviar(res, 200, { ok: true }, undefined, { 'Set-Cookie': cookieSessao('', 0) });
@@ -543,7 +586,9 @@ const servidorApp = http.createServer(async (req, res) => {
           if (!EMAIL_VALIDO.test(mail)) return enviar(res, 400, { erro: 'E-mail inválido' });
           if (typeof senha !== 'string' || senha.length < 8 || senha.length > 200) return enviar(res, 400, { erro: 'A senha precisa ter de 8 a 200 caracteres' });
           if (acharPorIdentificador(nome) || acharPorIdentificador(mail)) return enviar(res, 409, { erro: 'Já existe uma conta com esse usuário ou e-mail' });
-          modificarSegredos(sg => { sg.usuarios.push({ usuario: nome, email: mail, admin: false, ...novoHash(senha) }); });
+          const h = await novoHash(senha);
+          if (acharPorIdentificador(nome) || acharPorIdentificador(mail)) return enviar(res, 409, { erro: 'Já existe uma conta com esse usuário ou e-mail' });
+          modificarSegredos(sg => { sg.usuarios.push({ usuario: nome, email: mail, admin: false, ...h }); });
           console.log(`[ADMIN] "${s.usuario}" criou a conta "${nome}"`);
           return enviar(res, 200, { usuarios: lista() });
         }
@@ -551,7 +596,10 @@ const servidorApp = http.createServer(async (req, res) => {
         if (rota === '/api/admin/usuarios/email' && req.method === 'POST') {
           const { usuario, email } = await lerJSON(req);
           const mail = String(email || '').trim().toLowerCase();
-          if (!acharUsuario(usuario)) return enviar(res, 404, { erro: 'Usuário não encontrado' });
+          const alvo = acharUsuario(usuario);
+          if (!alvo) return enviar(res, 404, { erro: 'Usuário não encontrado' });
+          // Trocar o e-mail de OUTRO administrador permitiria tomar a conta dele pelo "Esqueci minha senha"
+          if (alvo.admin !== false && usuario !== s.usuario) return enviar(res, 403, { erro: 'O e-mail de outro administrador só pode ser alterado no servidor' });
           if (!EMAIL_VALIDO.test(mail)) return enviar(res, 400, { erro: 'E-mail inválido' });
           const dono = acharPorIdentificador(mail);
           if (dono && dono.usuario !== usuario) return enviar(res, 409, { erro: 'Esse e-mail já está em outra conta' });
@@ -586,11 +634,15 @@ const servidorApp = http.createServer(async (req, res) => {
       if (rota === '/api/atual' && req.method === 'GET') {
         const ultima = leituras[leituras.length - 1] || null;
         const online = !!ultima && Date.now() - ultima.ts < config.intervalo * 1000 * 2.5 + 60e3;
-        return enviar(res, 200, { usuario: s.usuario, ultima, online, config, alertas: ultimosAlertas });
+        return enviar(res, 200, { usuario: s.usuario, ultima, online, config: configPara(s.usuario), alertas: ultimosAlertas });
       }
       if (rota === '/api/historico' && req.method === 'GET') return enviar(res, 200, historico(url.searchParams.get('periodo')));
+      // Mudar a configuração da estação e testar o push: só o administrador
+      if ((rota === '/api/config' || rota === '/api/teste-push') && req.method === 'POST' && !ehAdmin(s.usuario))
+        return enviar(res, 403, { erro: 'Somente o administrador pode fazer isso' });
       if (rota === '/api/config' && req.method === 'POST') {
         const novo = await lerJSON(req);
+        if (!novo || typeof novo !== 'object') return enviar(res, 400, { erro: 'Requisição inválida' });
         if (novo.intervalo !== undefined) {
           const i = numEntre(novo.intervalo, 15, 86400);
           if (i === null) return enviar(res, 400, { erro: 'Intervalo deve estar entre 15 s e 24 h' });
