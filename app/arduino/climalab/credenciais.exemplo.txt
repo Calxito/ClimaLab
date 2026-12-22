@@ -1,0 +1,9 @@
+// Modelo do arquivo credenciais.h (o verdadeiro não vai para o GitHub).
+// Copie este conteúdo para um arquivo chamado credenciais.h, nesta mesma pasta, e preencha.
+#pragma once
+
+const char WIFI_SSID[]         = "NOME_DA_SUA_REDE";              // Wi-Fi 2,4 GHz
+const char WIFI_SENHA[]        = "SENHA_DA_SUA_REDE";
+const char SERVIDOR_IP[]       = "IP_DO_SERVIDOR";                // IP do servidor Linux na rede de casa
+const int  SERVIDOR_PORTA      = 4411;                            // porta exclusiva do Arduino
+const char TOKEN_DISPOSITIVO[] = "COLE_AQUI_O_TOKEN_DO_SETUP";    // token do "node setup.js" (no servidor)

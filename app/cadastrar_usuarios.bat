@@ -19,23 +19,38 @@ echo  IMPORTANTE: o servidor precisa estar com a versao nova do app
 echo  (rode antes o enviar_para_servidor.bat, se ainda nao rodou).
 echo.
 
-set /p SSH_USER="Usuario do servidor (Enter = server_de_cria): "
-if "%SSH_USER%"=="" set SSH_USER=server_de_cria
-set /p SERVER_IP="IP do servidor (Enter = 192.168.1.120): "
-if "%SERVER_IP%"=="" set SERVER_IP=192.168.1.120
-set /p DEST_DIR="Pasta do ClimaLab no servidor (Enter = ~/climalab): "
-if "%DEST_DIR%"=="" set DEST_DIR=~/climalab
+rem ---- Le as configuracoes privadas do arquivo .env (usuario, IP, pasta).
+rem      O .env NAO vai para o GitHub. Modelo: app\.env.exemplo
+set "ARQ_ENV=%~dp0.env"
+set "PADRAO_SSH_USER="
+set "PADRAO_SERVER_IP="
+set "PADRAO_DEST_DIR="
+if exist "%ARQ_ENV%" (
+  for /f "usebackq eol=# tokens=1,* delims==" %%a in ("%ARQ_ENV%") do set "PADRAO_%%a=%%b"
+) else (
+  echo  [AVISO] Nao achei o arquivo app\.env com suas configuracoes.
+  echo          Para nao precisar digitar tudo sempre: copie app\.env.exemplo para app\.env
+  echo          e preencha com seus dados.
+  echo.
+)
+
+call :perguntar SSH_USER "Usuario do servidor"
+call :perguntar SERVER_IP "IP do servidor"
+call :perguntar DEST_DIR "Pasta do ClimaLab no servidor"
 
 echo.
 echo [1/2] Enviando a lista (a senha do servidor sera pedida)...
+set "ENVIOU="
 scp "%ARQ%" %SSH_USER%@%SERVER_IP%:.cadastro_climalab.txt
 if errorlevel 1 goto erro
+set "ENVIOU=1"
 
 echo [2/2] Cadastrando (a senha pode ser pedida de novo: SSH e sudo)...
 ssh -t %SSH_USER%@%SERVER_IP% "chmod 600 ~/.cadastro_climalab.txt; cd %DEST_DIR% && sudo docker compose exec -T climalab node setup.js --importar < ~/.cadastro_climalab.txt; R=$?; rm -f ~/.cadastro_climalab.txt; exit $R"
 set R=%errorlevel%
 if "%R%"=="2" goto parcial
 if not "%R%"=="0" goto erro
+set "ENVIOU="
 
 call :modelo
 echo.
@@ -61,6 +76,13 @@ exit /b 2
 :erro
 echo.
 echo [ERRO] Nada foi cadastrado ou algo deu errado. Leia a mensagem acima.
+if defined ENVIOU (
+  echo.
+  echo  A lista com as senhas ficou no servidor. Vou tentar apaga-la agora
+  echo  ^(digite a senha do servidor mais uma vez^)...
+  ssh %SSH_USER%@%SERVER_IP% "rm -f ~/.cadastro_climalab.txt" && echo  Lista apagada do servidor.
+  if errorlevel 1 echo  NAO consegui apagar. No servidor rode:  rm -f ~/.cadastro_climalab.txt
+)
 echo  - "No such file or directory": a pasta do ClimaLab no servidor tem outro nome.
 echo  - "service ... is not running": o app esta parado; rode o enviar_para_servidor.bat.
 echo  - "unknown"/"Uso:": o servidor esta com a versao antiga; rode o enviar_para_servidor.bat.
@@ -82,5 +104,23 @@ echo # - Depois de salvar, de dois cliques em cadastrar_usuarios.bat.
 echo #   Por seguranca, o .bat APAGA as senhas deste arquivo quando termina.
 echo #
 echo # Escreva abaixo desta linha:
+)
+exit /b 0
+
+rem ---- Pergunta um valor. Enter = valor do .env (se existir). Sem .env, o campo e obrigatorio.
+rem      Uso: call :perguntar NOME_DA_VARIAVEL "Texto da pergunta"
+:perguntar
+call set "PADRAO=%%PADRAO_%~1%%"
+:perguntar_de_novo
+set "%~1="
+if defined PADRAO (
+  set /p "%~1=%~2 (Enter = %PADRAO%): "
+) else (
+  set /p "%~1=%~2: "
+)
+if not defined %~1 if defined PADRAO call set "%~1=%%PADRAO%%"
+if not defined %~1 (
+  echo   Preencha este campo.
+  goto perguntar_de_novo
 )
 exit /b 0

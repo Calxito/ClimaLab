@@ -9,10 +9,23 @@ echo.
 echo  O app e os dados reais NAO mudam.
 echo.
 
-set /p SSH_USER="Usuario do servidor (Enter = server_de_cria): "
-if "%SSH_USER%"=="" set SSH_USER=server_de_cria
-set /p SERVER_IP="IP do servidor (Enter = 192.168.1.120): "
-if "%SERVER_IP%"=="" set SERVER_IP=192.168.1.120
+rem ---- Le as configuracoes privadas do arquivo .env (usuario, IP, pasta).
+rem      O .env NAO vai para o GitHub. Modelo: app\.env.exemplo
+set "ARQ_ENV=%~dp0..\app\.env"
+set "PADRAO_SSH_USER="
+set "PADRAO_SERVER_IP="
+set "PADRAO_DEST_DIR="
+if exist "%ARQ_ENV%" (
+  for /f "usebackq eol=# tokens=1,* delims==" %%a in ("%ARQ_ENV%") do set "PADRAO_%%a=%%b"
+) else (
+  echo  [AVISO] Nao achei o arquivo app\.env com suas configuracoes.
+  echo          Para nao precisar digitar tudo sempre: copie app\.env.exemplo para app\.env
+  echo          e preencha com seus dados.
+  echo.
+)
+
+call :perguntar SSH_USER "Usuario do servidor"
+call :perguntar SERVER_IP "IP do servidor"
 
 echo.
 echo [1/3] Compactando o site...
@@ -43,3 +56,21 @@ echo.
 echo [ERRO] Algo deu errado. Leia a mensagem acima.
 pause
 exit /b 1
+
+rem ---- Pergunta um valor. Enter = valor do .env (se existir). Sem .env, o campo e obrigatorio.
+rem      Uso: call :perguntar NOME_DA_VARIAVEL "Texto da pergunta"
+:perguntar
+call set "PADRAO=%%PADRAO_%~1%%"
+:perguntar_de_novo
+set "%~1="
+if defined PADRAO (
+  set /p "%~1=%~2 (Enter = %PADRAO%): "
+) else (
+  set /p "%~1=%~2: "
+)
+if not defined %~1 if defined PADRAO call set "%~1=%%PADRAO%%"
+if not defined %~1 (
+  echo   Preencha este campo.
+  goto perguntar_de_novo
+)
+exit /b 0

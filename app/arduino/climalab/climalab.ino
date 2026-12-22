@@ -33,19 +33,20 @@
 #include <Wire.h>
 #include <RTClib.h>
 #include <DHT.h>
+#include <EEPROM.h>
 
 // ------------------- CONFIGURAÇÕES -------------------
-const char WIFI_SSID[]   = "NOME_DA_SUA_REDE";
-const char WIFI_SENHA[]  = "SENHA_DA_SUA_REDE";
-const char SERVIDOR_IP[] = "192.168.1.120";     // IP do servidor Linux na rede de casa
-const int  SERVIDOR_PORTA = 4411;               // porta exclusiva do Arduino
-const char TOKEN_DISPOSITIVO[] = "COLE_AQUI_O_TOKEN_DO_SETUP"; // gerado pelo "node setup.js"
+// Wi-Fi, senha, IP do servidor e token ficam em credenciais.h (fora do GitHub).
+// Modelo: credenciais.exemplo.txt (copie para credenciais.h e preencha).
+// Obs.: o token vai na URL em HTTP simples. Use só na rede de casa.
+#include "credenciais.h"
 
 #define PINO_BASE 5
 #define PINO_MEIO 6
 #define PINO_TOPO 7
 #define SD_CS     10
 #define AMOSTRAS  3        // leituras por sensor que entram na média
+#define EEPROM_HORA 0      // onde fica guardada a hora da compilação já usada no RTC (4 bytes)
 // -----------------------------------------------------
 
 SoftwareSerial esp(2, 3);
@@ -55,6 +56,7 @@ RTC_DS1307 rtc;
 float temp[3], umid[3];
 bool  ok[3];
 bool  sdOk = false, rtcOk = false;
+bool  rtcValido = false;   // false = o RTC perdeu a hora (pilha acabou)
 unsigned long intervaloSeg = 60;
 unsigned long ultimoEnvio = 0;
 bool primeiraVez = true;
@@ -75,13 +77,33 @@ bool enviarAT(const char* cmd, const char* esperado, unsigned long timeout) {
   return false;
 }
 
+// Acrescenta texto ao comando AT. Com escapar=true, põe "\" antes de " , e \ (exigido pelo firmware AT).
+// Devolve false se não couber no buffer.
+bool juntar(char* dst, size_t tam, size_t& pos, const char* txt, bool escapar) {
+  for (; *txt; txt++) {
+    if (escapar && (*txt == '"' || *txt == ',' || *txt == '\\')) {
+      if (pos + 1 >= tam) return false;
+      dst[pos++] = '\\';
+    }
+    if (pos + 1 >= tam) return false;
+    dst[pos++] = *txt;
+  }
+  dst[pos] = 0;
+  return true;
+}
+
 bool conectarWiFi() {
   Serial.println(F("[ESP] Testando modulo..."));
   if (!enviarAT("AT", "OK", 2000)) { Serial.println(F("[ESP] Sem resposta. Confira fios e baud (9600).")); return false; }
   enviarAT("AT+CWMODE=1", "OK", 2000);
   enviarAT("AT+CIPMUX=0", "OK", 2000);
-  char cmd[100];
-  snprintf(cmd, sizeof(cmd), "AT+CWJAP=\"%s\",\"%s\"", WIFI_SSID, WIFI_SENHA);
+  // SSID tem até 32 e senha até 63 caracteres; com os "\" de escape cabe em 140
+  char cmd[140];
+  size_t pos = 0;
+  bool cabe = juntar(cmd, sizeof(cmd), pos, "AT+CWJAP=\"", false) && juntar(cmd, sizeof(cmd), pos, WIFI_SSID, true)
+           && juntar(cmd, sizeof(cmd), pos, "\",\"", false)      && juntar(cmd, sizeof(cmd), pos, WIFI_SENHA, true)
+           && juntar(cmd, sizeof(cmd), pos, "\"", false);
+  if (!cabe) { Serial.println(F("[ESP] Nome ou senha do Wi-Fi grandes demais.")); return false; }
   Serial.println(F("[ESP] Conectando ao Wi-Fi..."));
   if (enviarAT(cmd, "OK", 20000)) { Serial.println(F("[ESP] Wi-Fi conectado!")); return true; }
   Serial.println(F("[ESP] Falha no Wi-Fi."));
@@ -117,7 +139,9 @@ void montarParametros(char* buf, size_t tam) {
   }
 }
 
-// ---------- Envia ao servidor; devolve o intervalo (0 = falhou) ----------
+// ---------- Envia ao servidor ----------
+// Devolve: >0 = intervalo em s | -1 = salvo, sem intervalo | 0 = não conectou
+//          -2 = token recusado | -3 = servidor recusou (400, 404, 500...)
 long enviarAoServidor() {
   char params[100];
   montarParametros(params, sizeof(params));
@@ -161,17 +185,32 @@ long enviarAoServidor() {
   enviarAT("AT+CIPCLOSE", "OK", 1000);
   if (strcmp(status, "403") == 0) { Serial.println(F("[SERVIDOR] TOKEN recusado! Confira TOKEN_DISPOSITIVO.")); return -2; }
   if (!noCorpo) return 0;
+  if (strcmp(status, "200") != 0) {                    // só 200 quer dizer que a leitura foi salva
+    Serial.print(F("[SERVIDOR] Recusou a leitura. Codigo HTTP: ")); Serial.println(status);
+    return -3;
+  }
   return n ? atol(corpo) : -1;
+}
+
+// ---------- Liga (ou religa) o cartão microSD ----------
+bool ligarSD() {
+  SD.end();                              // fecha o que ficou aberto de antes
+  return SD.begin(SD_CS);
 }
 
 // ---------- Backup no microSD (CSV) ----------
 void gravarSD(bool enviado) {
   if (!sdOk) return;
   File f = SD.open("CLIMALAB.CSV", FILE_WRITE);
-  if (!f) { sdOk = false; Serial.println(F("[SD] Erro ao abrir arquivo.")); return; }
+  if (!f) {                              // falha passageira? religa o cartão e tenta mais uma vez
+    sdOk = ligarSD();
+    if (sdOk) f = SD.open("CLIMALAB.CSV", FILE_WRITE);
+  }
+  if (!f) { sdOk = false; Serial.println(F("[SD] Erro ao abrir arquivo. Tenta de novo no proximo ciclo.")); return; }
   if (f.size() == 0) f.println(F("data_hora,t_base,u_base,t_meio,u_meio,t_topo,u_topo,enviado"));
   char dh[20] = "sem_rtc";
-  if (rtcOk) {
+  if (rtcOk && !rtcValido) strcpy_P(dh, PSTR("rtc_invalido"));
+  else if (rtcOk) {
     DateTime d = rtc.now();
     snprintf(dh, sizeof(dh), "%04d-%02d-%02d %02d:%02d:%02d", d.year(), d.month(), d.day(), d.hour(), d.minute(), d.second());
   }
@@ -184,6 +223,26 @@ void gravarSD(bool enviado) {
   f.close();
 }
 
+// ---------- RTC: acerta a hora só logo depois de gravar o sketch ----------
+// A hora da compilação só serve na 1a vez que este sketch liga. Se o RTC parar depois
+// (pilha acabou), essa hora já é velha: o RTC fica parado e o CSV marca "rtc_invalido".
+// Para acertar de novo: troque a pilha e grave o sketch outra vez.
+void iniciarRTC() {
+  rtcValido = rtc.isrunning();
+  if (rtcValido) { Serial.println(F("[RTC] OK")); return; }
+  uint32_t compilado = DateTime(F(__DATE__), F(__TIME__)).unixtime();
+  uint32_t usado;
+  EEPROM.get(EEPROM_HORA, usado);
+  if (usado != compilado) {              // sketch recém-gravado: a hora da compilação é boa
+    rtc.adjust(DateTime(compilado));
+    EEPROM.put(EEPROM_HORA, compilado);
+    rtcValido = true;
+    Serial.println(F("[RTC] hora acertada pela compilacao"));
+  } else {
+    Serial.println(F("[RTC] perdeu a hora (pilha?). CSV vai marcar rtc_invalido. Troque a pilha e grave o sketch de novo."));
+  }
+}
+
 void setup() {
   Serial.begin(9600);
   esp.begin(9600);
@@ -191,11 +250,11 @@ void setup() {
   Serial.println(F("=== ClimaLab ==="));
 
   rtcOk = rtc.begin();
-  if (rtcOk && !rtc.isrunning()) rtc.adjust(DateTime(F(__DATE__), F(__TIME__)));  // acerta a hora na 1a vez
-  Serial.println(rtcOk ? F("[RTC] OK") : F("[RTC] nao encontrado"));
+  if (rtcOk) iniciarRTC();
+  else Serial.println(F("[RTC] nao encontrado"));
 
   sdOk = SD.begin(SD_CS);
-  Serial.println(sdOk ? F("[SD] OK") : F("[SD] cartao nao encontrado (segue sem backup)"));
+  Serial.println(sdOk ? F("[SD] OK") : F("[SD] cartao nao encontrado (tenta de novo a cada ciclo)"));
 
   for (int tent = 0; tent < 3 && !conectarWiFi(); tent++) delay(5000);   // sem Wi-Fi, continua gravando no SD
 }
@@ -204,6 +263,12 @@ void loop() {
   if (!primeiraVez && millis() - ultimoEnvio < intervaloSeg * 1000UL) return;
   primeiraVez = false;
   ultimoEnvio = millis();
+
+  // Cartão falhou antes (ou não estava lá)? Tenta ligar de novo a cada ciclo
+  if (!sdOk) {
+    sdOk = ligarSD();
+    if (sdOk) Serial.println(F("[SD] cartao voltou a funcionar"));
+  }
 
   lerSensores();
   for (int i = 0; i < 3; i++) {
@@ -215,11 +280,12 @@ void loop() {
 
   bool algumOk = ok[0] || ok[1] || ok[2];
   long resp = algumOk ? enviarAoServidor() : 0;
-  bool enviado = resp != 0 && resp != -2;
+  bool enviado = resp > 0 || resp == -1;               // só conta quando o servidor respondeu 200
   gravarSD(enviado);
 
   if (!algumOk) Serial.println(F("[SENSOR] Nenhum sensor respondeu."));
   else if (resp == 0) { Serial.println(F("[SERVIDOR] Falha no envio. Reconectando...")); conectarWiFi(); }
+  else if (resp == -2 || resp == -3) Serial.println(F("[SERVIDOR] Leitura nao salva no servidor (ficou so no SD)."));
   else if (resp >= 15 && (unsigned long)resp != intervaloSeg) {
     intervaloSeg = resp;
     Serial.print(F("[APP] Novo periodo: ")); Serial.print(intervaloSeg); Serial.println(F(" s"));

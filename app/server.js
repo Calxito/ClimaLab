@@ -643,13 +643,14 @@ const servidorApp = http.createServer(async (req, res) => {
       if (rota === '/api/config' && req.method === 'POST') {
         const novo = await lerJSON(req);
         if (!novo || typeof novo !== 'object') return enviar(res, 400, { erro: 'Requisição inválida' });
+        const cfg = structuredClone(config);   // muda uma cópia: se algum valor for inválido, nada é aplicado
         if (novo.intervalo !== undefined) {
           const i = numEntre(novo.intervalo, 15, 86400);
           if (i === null) return enviar(res, 400, { erro: 'Intervalo deve estar entre 15 s e 24 h' });
-          config.intervalo = Math.round(i);
+          cfg.intervalo = Math.round(i);
         }
         if (novo.alertas && typeof novo.alertas === 'object') {
-          const a = novo.alertas, c = config.alertas;
+          const a = novo.alertas, c = cfg.alertas;
           if (a.ativo !== undefined) c.ativo = !!a.ativo;
           for (const [k, min, max] of [['tempMax', -40, 80], ['tempMin', -40, 80], ['umidMin', 0, 100], ['umidMax', 0, 100]])
             if (a[k] !== undefined) { const v = numEntre(a[k], min, max); if (v === null) return enviar(res, 400, { erro: `Valor inválido: ${k}` }); c[k] = v; }
@@ -659,6 +660,7 @@ const servidorApp = http.createServer(async (req, res) => {
             c.ntfyTopico = tp;
           }
         }
+        config = cfg;
         salvarConfig();
         return enviar(res, 200, config);
       }
@@ -667,6 +669,15 @@ const servidorApp = http.createServer(async (req, res) => {
         return enviar(res, 200, { ok: true });
       }
       return enviar(res, 404, { erro: 'Rota não encontrada' });
+    }
+
+    // ---- /config.js: endereço e convite do Tailscale vindos do .env (público: o app usa antes do login) ----
+    if (rota === '/config.js' && (req.method === 'GET' || req.method === 'HEAD')) {
+      const dados = JSON.stringify({
+        enderecoTailscale: process.env.ENDERECO_TAILSCALE || '',
+        conviteTailscale: process.env.CONVITE_TAILSCALE || ''
+      }).replace(/</g, '\\u003c');                         // impede fechar o <script> com "</script>"
+      return enviar(res, 200, `window.CLIMALAB_CONFIG = ${dados};\n`, 'application/javascript; charset=utf-8', { 'Cache-Control': 'no-cache' });
     }
 
     // ---- Arquivos do app (a página carrega e mostra a tela de login se precisar) ----
@@ -727,8 +738,7 @@ const servidorArduino = http.createServer(async (req, res) => {
 
     // ---- POST com JSON (ESP-01 programado direto) ----
     if (req.method === 'POST') {
-      const k = Buffer.from(String(req.headers['x-token'] || ''));
-      if (!iguais(k, tokenArduino)) {
+      if (!tokenConfere(req.headers['x-token'])) {
         console.log(`[SEGURANÇA] Token inválido de ${req.socket.remoteAddress}`);
         return json(403, { erro: 'token' });
       }
@@ -751,8 +761,7 @@ const servidorArduino = http.createServer(async (req, res) => {
 
     // ---- GET antigo (firmware AT) ----
     if (req.method !== 'GET') return fim(405, 'erro');
-    const k = Buffer.from(url.searchParams.get('k') || '');
-    if (!iguais(k, tokenArduino)) {
+    if (!tokenConfere(url.searchParams.get('k'))) {
       console.log(`[SEGURANÇA] Token inválido de ${req.socket.remoteAddress}`);
       return fim(403, 'token');
     }
@@ -770,8 +779,11 @@ const servidorArduino = http.createServer(async (req, res) => {
 });
 servidorArduino.requestTimeout = 10000;
 
+// Erro inesperado: registra no log antes de sair (o Docker reinicia o servidor)
+process.on('uncaughtException', e => { console.error('[ERRO FATAL]', e); process.exit(1); });
+
 servidorApp.listen(PORTA_APP, HOST_APP, () => console.log(`[APP] http://${HOST_APP}:${PORTA_APP}  (use o Caddy/HTTPS na frente)`));
-servidorArduino.listen(PORTA_ARDUINO, '0.0.0.0', () => {
+servidorArduino.listen(PORTA_ARDUINO, process.env.HOST_ARDUINO || '0.0.0.0', () => {
   const ips = Object.values(require('os').networkInterfaces()).flat().filter(i => i && i.family === 'IPv4' && !i.internal).map(i => i.address);
   console.log(`[ARDUINO] porta ${PORTA_ARDUINO} — no .ino use SERVIDOR_IP = ${ips.map(i => `"${i}"`).join(' ou ')}`);
 });

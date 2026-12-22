@@ -22,8 +22,24 @@ const ARQ = path.join(PASTA_DADOS, 'segredos.json');
 const ARQ_EMAIL = path.join(PASTA_DADOS, 'email.json');
 fs.mkdirSync(PASTA_DADOS, { recursive: true });
 
-let segredos = { usuarios: [], tokenArduino: '' };
-try { segredos = JSON.parse(fs.readFileSync(ARQ, 'utf8')); } catch {}
+function lerSegredos() {
+  try { return JSON.parse(fs.readFileSync(ARQ, 'utf8')); } catch { return { usuarios: [], tokenArduino: '' }; }
+}
+let segredos = lerSegredos();
+const novoToken = () => crypto.randomBytes(16).toString('hex');   // 32 caracteres
+
+// Relê o segredos.json logo antes de gravar e aplica só a mudança feita aqui.
+// Assim não desfaz o que o app mudou enquanto a pessoa digitava (senha nova, conta excluída...).
+function gravarSegredos(alterar) {
+  const atual = lerSegredos();
+  if (!Array.isArray(atual.usuarios)) atual.usuarios = [];
+  alterar(atual);
+  if (typeof atual.tokenArduino !== 'string' || atual.tokenArduino.length < 32) atual.tokenArduino = novoToken();   // sem token vazio
+  const tmp = ARQ + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(atual, null, 2), { mode: 0o600 });
+  fs.renameSync(tmp, ARQ);
+  segredos = atual;
+}
 
 const EMAIL_VALIDO_LOTE = /^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,190}\.[A-Za-z]{2,24}$/;
 // ---- Cadastro em lote: lê "email;senha" por linha da entrada padrão ----
@@ -32,6 +48,7 @@ if (process.argv.includes('--importar')) {
   const VALIDO = EMAIL_VALIDO_LOTE;
   const existe = x => segredos.usuarios.some(u => u.usuario.toLowerCase() === x.toLowerCase() || (u.email || '').toLowerCase() === x.toLowerCase());
   let criados = 0, erros = 0;
+  const novos = [];
   fs.readFileSync(0, 'utf8').replace(/^\uFEFF/, '').split(/\r?\n/).forEach((bruta, i) => {
     const linha = bruta.trim(), num = i + 1;
     if (!linha || linha.startsWith('#')) return;
@@ -45,14 +62,17 @@ if (process.argv.includes('--importar')) {
     let usuario = base, n = 2;
     while (existe(usuario)) usuario = base + n++;
     const sal = crypto.randomBytes(16);
-    segredos.usuarios.push({ usuario, email, admin: false, sal: sal.toString('hex'), hash: crypto.scryptSync(senha, sal, 64).toString('hex') });
+    const conta = { usuario, email, admin: false, sal: sal.toString('hex'), hash: crypto.scryptSync(senha, sal, 64).toString('hex') };
+    segredos.usuarios.push(conta); novos.push(conta);
     console.log(`  OK  ${email}  (entra com o e-mail; usuário: ${usuario})`);
     criados++;
   });
   if (criados) {
-    const tmp = ARQ + '.tmp';
-    fs.writeFileSync(tmp, JSON.stringify(segredos, null, 2), { mode: 0o600 });
-    fs.renameSync(tmp, ARQ);
+    // Relê o arquivo e só acrescenta as contas novas (sem repetir usuário ou e-mail)
+    gravarSegredos(sg => {
+      const ja = x => sg.usuarios.some(u => u.usuario.toLowerCase() === x.toLowerCase() || (u.email || '').toLowerCase() === x.toLowerCase());
+      for (const c of novos) if (!ja(c.usuario) && !ja(c.email)) sg.usuarios.push(c);
+    });
   }
   console.log(`\n${criados} conta(s) criada(s), ${erros} linha(s) com problema.`);
   process.exit(erros ? 2 : 0);
@@ -104,23 +124,25 @@ async function criarUsuario() {
   if (senha !== conf) sair('As senhas não conferem.');
   const sal = crypto.randomBytes(16);
   const hash = crypto.scryptSync(senha, sal, 64).toString('hex');
-  segredos.usuarios = segredos.usuarios.filter(u => u.usuario !== usuario);
-  segredos.usuarios.push({ usuario, email, admin: true, sal: sal.toString('hex'), hash });
-  console.log(`Administrador "${usuario}" salvo.`);
+  return { usuario, email, admin: true, sal: sal.toString('hex'), hash };
 }
 
 (async () => {
   if (process.argv.includes('--email')) { await configurarEmail(); rl.close(); return; }
   console.log('\n=== ClimaLab - configuração ===\n');
-  if (!process.argv.includes('--novo-token')) await criarUsuario();
-  if (!segredos.tokenArduino || process.argv.includes('--novo-token')) {
-    segredos.tokenArduino = crypto.randomBytes(16).toString('hex');
-  }
-  const tmp = ARQ + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(segredos, null, 2), { mode: 0o600 });
-  fs.renameSync(tmp, ARQ);
+  const admin = process.argv.includes('--novo-token') ? null : await criarUsuario();
+  gravarSegredos(sg => {
+    if (admin) {
+      // confere de novo o e-mail: o app pode ter cadastrado esse e-mail enquanto a pessoa digitava
+      if (admin.email && sg.usuarios.some(u => u.usuario !== admin.usuario && (u.email || '').toLowerCase() === admin.email)) sair('Esse e-mail já está em outra conta.');
+      sg.usuarios = sg.usuarios.filter(u => u.usuario !== admin.usuario);
+      sg.usuarios.push(admin);
+    }
+    if (process.argv.includes('--novo-token')) sg.tokenArduino = novoToken();
+  });
+  if (admin) console.log(`Administrador "${admin.usuario}" salvo.`);
   console.log('\nTOKEN do Arduino (copie para TOKEN_DISPOSITIVO no .ino):');
   console.log('   ' + segredos.tokenArduino + '\n');
-  console.log('Pronto! Reinicie o servidor se ele já estiver rodando:  docker compose restart climalab\n');
+  console.log('Pronto! O servidor em execução passa a usar as mudanças sozinho (não precisa reiniciar).\n');
   rl.close();
 })();
