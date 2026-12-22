@@ -20,6 +20,9 @@ config.json
 # Chaves de API, tokens e senhas
 .env
 .env.*
+# ...menos o MODELO (só valores de exemplo), que pode subir
+!.env.exemplo
+!**/.env.exemplo
 *.key
 *.pem
 *.p12

@@ -1,2 +1,5 @@
 .env
-.md
+.env.*
+!.env.exemplo
+*.md
+*.log

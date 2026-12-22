@@ -1,14 +1,20 @@
 # ClimaLab - HTTPS na rede de casa, em porta própria (4566)
 # para não conflitar com outros serviços do servidor nas portas 80/443.
+# {$SERVER_IP} vem do arquivo .env (o docker-compose.yml passa para o Caddy).
 {
 	auto_https disable_redirects
 	# Navegadores não mandam SNI quando se acessa por IP; sem isto o Caddy recusa o TLS.
-	default_sni 192.168.1.120
+	default_sni {$SERVER_IP}
 }
 
-https://192.168.1.120:4566 {
+https://{$SERVER_IP}:4566 {
 	tls internal
 	encode gzip
 	reverse_proxy climalab:3000
-	header Strict-Transport-Security "max-age=31536000"
+	# Sem HSTS aqui: navegadores ignoram HSTS quando o acesso é por IP, então não protegeria nada.
+	# O certificado vem da CA própria do Caddy (por isso o aviso no navegador).
+	# Para não precisar "aceitar o aviso" (e não aceitar sem querer um certificado falso
+	# de alguém no Wi-Fi), instale nos seus aparelhos a CA raiz do Caddy. Para copiá-la:
+	#   sudo docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt .
+	# Ou use o acesso pelo Tailscale, que já tem certificado válido.
 }

@@ -1,4 +1,18 @@
+# O que NUNCA entra na imagem Docker
 dados
 arduino
+build
+**/build
+*.bin
+*.elf
+*.map
+credenciais.h
+**/credenciais.h
+.env
+.env.*
+usuarios_para_cadastrar.txt
+node_modules
+*.log
 *.md
 *.zip
+*.bat

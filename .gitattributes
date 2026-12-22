@@ -1,0 +1,10 @@
+# Quebras de linha certas em qualquer computador
+# .bat no Windows precisa de CRLF (com só LF o cmd pode não achar os rótulos do goto)
+*.bat text eol=crlf
+*.cmd text eol=crlf
+# Scripts e configurações do servidor Linux precisam de LF
+*.sh text eol=lf
+*.yml text eol=lf
+Caddyfile text eol=lf
+Dockerfile text eol=lf
+.env* text eol=lf

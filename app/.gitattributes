@@ -2,3 +2,8 @@
 Caddyfile text eol=lf
 Dockerfile text eol=lf
 *.yml text eol=lf
+# .bat precisa de CRLF: com só LF o cmd do Windows pode não achar os rótulos (goto/call)
+*.bat text eol=crlf
+*.cmd text eol=crlf
+# .env é lido no servidor Linux (docker compose): sempre LF
+.env* text eol=lf

@@ -2,3 +2,16 @@ dados/
 node_modules/
 *.log
 usuarios_para_cadastrar.txt
+
+# Configurações privadas (usuário, IP, Tailscale). Só o modelo sobe.
+.env
+.env.*
+!.env.exemplo
+
+# Senha do Wi-Fi/token do Arduino e programas compilados (levam a senha junto)
+credenciais.h
+build/
+*.bin
+*.elf
+*.map
+*.hex

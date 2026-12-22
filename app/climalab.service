@@ -9,6 +9,8 @@ User=climalab
 WorkingDirectory=/opt/climalab
 ExecStart=/usr/bin/node /opt/climalab/server.js
 Environment=COOKIE_SEGURO=1 CONFIAR_PROXY=1
+# Lê ENDERECO_TAILSCALE e CONVITE_TAILSCALE do .env (o "-" faz não dar erro se ele não existir)
+EnvironmentFile=-/opt/climalab/.env
 Restart=always
 NoNewPrivileges=true
 ProtectSystem=strict
