@@ -44,3 +44,30 @@ desktop.ini
 
 # Senhas do Wi-Fi e token do ESP-01
 credenciais.h
+
+# O README do repositório pode subir (os outros .md continuam só no computador)
+!README.md
+
+# Programa compilado do Arduino/ESP32: leva junto a senha do Wi-Fi e o token
+build/
+**/build/
+*.bin
+*.elf
+*.map
+*.hex
+
+# Arquivos compactados (cópias antigas do projeto)
+*.zip
+*.rar
+*.7z
+
+# Documentos, apresentações e relatórios (ficam só no computador)
+*.docx
+*.doc
+*.pptx
+*.ppt
+*.pdf
+Claude outputs/
+
+# Configurações locais do editor
+.vscode/
