@@ -34,7 +34,7 @@ const CFG = (typeof window.CLIMALAB_CONFIG === 'object' && window.CLIMALAB_CONFI
 const ENDERECO_TAILSCALE = typeof CFG.enderecoTailscale === 'string' ? CFG.enderecoTailscale.trim() : '';
 const CONVITE_TAILSCALE = typeof CFG.conviteTailscale === 'string' ? CFG.conviteTailscale.trim() : '';
 
-let DEMO = false, config = null, periodo = 'dia', ultimoTs = 0, alertaLocal = {};
+let DEMO = false, config = null, periodo = 'dia', ultimoTs = 0, alertaLocal = {}, pedidoGraficos = 0;
 const $ = id => document.getElementById(id);
 
 // ---------- Modo demonstração (dados simulados de Cuiabá) ----------
@@ -479,9 +479,8 @@ async function carregarMini() {
 }
 
 // ---------- Gráficos ----------
-// Cada pedido ganha um número: se o usuário trocar de aba antes da resposta chegar,
+// Cada pedido ganha um número (pedidoGraficos): se o usuário trocar de aba antes da resposta chegar,
 // a resposta antiga é descartada (não sobrescreve o período escolhido depois).
-let pedidoGraficos = 0;
 async function carregarGraficos() {
   const p = periodo, meu = ++pedidoGraficos;
   let d;

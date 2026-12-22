@@ -48,8 +48,16 @@ catch {
   console.error('\n[ERRO] Nenhum usuário configurado. Rode primeiro:  node setup.js\n');
   process.exit(1);
 }
-const hashSenha = (senha, sal) => crypto.scryptSync(senha, Buffer.from(sal, 'hex'), 64);
+// scrypt assíncrono: calcula o hash sem travar o servidor (nem o do Arduino) enquanto isso
+const scrypt = require('util').promisify(crypto.scrypt);
+const hashSenha = (senha, sal) => scrypt(senha, Buffer.from(sal, 'hex'), 64);
 const iguais = (a, b) => a.length === b.length && crypto.timingSafeEqual(a, b);
+// Token do Arduino precisa ter pelo menos 32 caracteres (o setup.js gera 32). Vazio ou curto = recusado.
+const tokenValido = t => typeof t === 'string' && t.length >= 32;
+if (!tokenValido(segredos.tokenArduino)) {
+  console.error('\n[ERRO] Token do Arduino ausente ou curto demais. Rode:  node setup.js --novo-token\n');
+  process.exit(1);
+}
 // Se o setup.js (cadastro em lote, novo administrador) mexeu no arquivo, relê sem precisar reiniciar
 let mtimeSegredos = 0;
 try { mtimeSegredos = fs.statSync(ARQ_SEGREDOS).mtimeMs; } catch {}
@@ -59,13 +67,18 @@ function recarregarSegredos() {
     if (m !== mtimeSegredos) { segredos = JSON.parse(fs.readFileSync(ARQ_SEGREDOS, 'utf8')); mtimeSegredos = m; }
   } catch {}
 }
-function senhaConfere(usuario, senha) {
+async function senhaConfere(usuario, senha) {
   const u = segredos.usuarios.find(x => x.usuario === usuario);
   const sal = u ? u.sal : '00'.repeat(16);                   // gasta o mesmo tempo mesmo se o usuário não existir
-  const h = hashSenha(String(senha || ''), sal);
+  const h = await hashSenha(String(senha || '').slice(0, 1000), sal);
   return !!u && iguais(h, Buffer.from(u.hash, 'hex'));
 }
-const tokenArduino = Buffer.from(segredos.tokenArduino);
+// Lê o token na hora (relendo o segredos.json): assim o --novo-token vale sem reiniciar
+function tokenArduinoAtual() {
+  recarregarSegredos();
+  return tokenValido(segredos.tokenArduino) ? Buffer.from(segredos.tokenArduino) : null;
+}
+const tokenConfere = k => { const t = tokenArduinoAtual(); return !!t && iguais(Buffer.from(String(k || '')), t); };
 
 // Altera o segredos.json relendo o arquivo antes (assim não apaga usuários criados pelo setup.js
 // enquanto o servidor estava rodando). Grava num arquivo temporário e troca, para nunca corromper.
@@ -78,12 +91,29 @@ function modificarSegredos(alterar) {
   segredos = atual;
   try { mtimeSegredos = fs.statSync(ARQ_SEGREDOS).mtimeMs; } catch {}
 }
-const novoHash = senha => { const sal = crypto.randomBytes(16); return { sal: sal.toString('hex'), hash: crypto.scryptSync(senha, sal, 64).toString('hex') }; };
+const novoHash = async senha => { const sal = crypto.randomBytes(16); return { sal: sal.toString('hex'), hash: (await scrypt(senha, sal, 64)).toString('hex') }; };
+
+// Grava num arquivo temporário e troca: se o servidor cair no meio, o arquivo antigo continua inteiro
+function gravarSeguro(arq, texto, modo) {
+  const tmp = arq + '.tmp';
+  fs.writeFileSync(tmp, texto, modo ? { mode: modo } : undefined);
+  fs.renameSync(tmp, arq);
+}
+// Lê um JSON de dados. Se estiver corrompido, avisa no log e guarda uma cópia .bak (não perde nada)
+function lerArquivoJSON(arq) {
+  let texto;
+  try { texto = fs.readFileSync(arq, 'utf8'); } catch { return null; }   // ainda não existe
+  try { return JSON.parse(texto); }
+  catch (e) {
+    console.error(`[ERRO] ${path.basename(arq)} está corrompido (${e.message}). Cópia guardada em ${path.basename(arq)}.bak`);
+    try { fs.copyFileSync(arq, arq + '.bak'); } catch {}
+    return null;
+  }
+}
 
 // ---------------- Aceite dos Termos/Privacidade (LGPD) ----------------
-let aceites = {};
-try { aceites = JSON.parse(fs.readFileSync(ARQ_ACEITES, 'utf8')); } catch {}
-const salvarAceites = () => fs.writeFileSync(ARQ_ACEITES, JSON.stringify(aceites, null, 2), { mode: 0o600 });
+let aceites = lerArquivoJSON(ARQ_ACEITES) || {};
+const salvarAceites = () => gravarSeguro(ARQ_ACEITES, JSON.stringify(aceites, null, 2), 0o600);
 const aceitouTermos = usuario => aceites[usuario]?.versao === VERSAO_TERMOS;
 
 // ---------------- Usuários: administrador e e-mail ----------------
@@ -137,6 +167,8 @@ function enviarEmail(para, assunto, texto) {
     s.setEncoding('utf8');
     s.on('timeout', () => terminar(new Error('Servidor de e-mail não respondeu')));
     s.on('error', e => terminar(new Error('Falha na conexão com o servidor de e-mail: ' + e.code)));
+    // Servidor fechou a conexão no meio da conversa (no sucesso, "fim" já é true e isto é ignorado)
+    s.on('close', () => terminar(new Error('O servidor de e-mail fechou a conexão')));
     s.on('data', d => {
       buf += d;
       let m;
@@ -185,20 +217,48 @@ const CONFIG_PADRAO = {
   alertas: { ativo: true, tempMax: 38, tempMin: 15, umidMin: 30, umidMax: 85, ntfyTopico: '' }
 };
 let config = structuredClone(CONFIG_PADRAO);
-try {
-  const lido = JSON.parse(fs.readFileSync(ARQ_CONFIG, 'utf8'));
-  config = { ...config, ...lido, alertas: { ...config.alertas, ...(lido.alertas || {}) } };
-} catch {}
-const salvarConfig = () => fs.writeFileSync(ARQ_CONFIG, JSON.stringify(config, null, 2));
+{
+  const lido = lerArquivoJSON(ARQ_CONFIG);
+  if (lido && typeof lido === 'object')
+    config = { ...config, ...lido, alertas: { ...config.alertas, ...(lido.alertas || {}) } };
+}
+const salvarConfig = () => gravarSeguro(ARQ_CONFIG, JSON.stringify(config, null, 2));
+// Quem não é administrador não vê o tópico do ntfy (só se ele está configurado ou não)
+const configPara = usuario => ehAdmin(usuario) ? config
+  : { ...config, alertas: { ...config.alertas, ntfyTopico: undefined, ntfyConfigurado: !!config.alertas.ntfyTopico } };
 
 // ---------------- Leituras ----------------
+// Lê linha por linha: uma linha estragada (ex.: queda de energia no meio da gravação) é pulada,
+// sem jogar fora o resto do histórico.
 let leituras = [];
-try { leituras = fs.readFileSync(ARQ_LEITURAS, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)); } catch {}
+{
+  let texto = '';
+  try { texto = fs.readFileSync(ARQ_LEITURAS, 'utf8'); } catch {}
+  let ruins = 0;
+  for (const linha of texto.split('\n')) {
+    if (!linha.trim()) continue;
+    try {
+      const l = JSON.parse(linha);
+      if (l && typeof l.ts === 'number' && typeof l.t === 'number' && typeof l.u === 'number') leituras.push(l); else ruins++;
+    } catch { ruins++; }
+  }
+  if (ruins) console.error(`[AVISO] ${ruins} linha(s) inválida(s) em leituras.jsonl foram ignoradas`);
+  leituras.sort((a, b) => a.ts - b.ts);
+  // Se a última linha ficou pela metade, começa a próxima leitura numa linha nova
+  if (texto && !texto.endsWith('\n')) {
+    try { fs.appendFileSync(ARQ_LEITURAS, '\n'); } catch (e) { console.error('[ERRO] leituras.jsonl:', e.message); }
+  }
+}
 function limparAntigas() {
-  const limite = Date.now() - UM_MES_MS;
-  if (leituras.length && leituras[0].ts < limite) {
-    leituras = leituras.filter(l => l.ts >= limite);
-    fs.writeFileSync(ARQ_LEITURAS, leituras.map(l => JSON.stringify(l)).join('\n') + '\n');
+  try {
+    const limite = Date.now() - UM_MES_MS;
+    if (leituras.length && leituras[0].ts < limite) {
+      const novas = leituras.filter(l => l.ts >= limite);
+      gravarSeguro(ARQ_LEITURAS, novas.map(l => JSON.stringify(l)).join('\n') + (novas.length ? '\n' : ''));
+      leituras = novas;
+    }
+  } catch (e) {
+    console.error('[ERRO] Não consegui apagar as leituras antigas:', e.message);   // tenta de novo daqui a 6 h
   }
 }
 limparAntigas();
