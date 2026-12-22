@@ -9,20 +9,30 @@
 // ============================================================
 //  PREENCHA COM SEUS DADOS (exigência da LGPD, arts. 9º e 41)
 //  Eles aparecem nos Termos de Uso e na Política de Privacidade.
+//  TODO (PENDENTE): trocar nome e email pelos dados reais do responsável
+//  antes de colocar o app em uso público. Enquanto começarem com
+//  "[PENDENTE", os documentos mostram o aviso de pendência e o console avisa.
 // ============================================================
 const RESPONSAVEL = {
-  nome: '[NOME DO RESPONSÁVEL PELO PROJETO]',
-  email: '[email-de-contato@exemplo.com]',
+  nome: '[PENDENTE: NOME DO RESPONSÁVEL PELO PROJETO]',
+  email: '[PENDENTE: e-mail de contato do responsável]',
   cidade: 'Cuiabá/MT',
   data: '20 de novembro de 2026',
 };
 // Deve ser IGUAL a VERSAO_TERMOS no server.js
 const VERSAO_TERMOS = '2026-11-20';
-// Endereço do ClimaLab no Tailscale (no servidor: tailscale serve status). Vazio = só o endereço aberto.
-const ENDERECO_TAILSCALE = 'https://serverfaztudo.taild294d8.ts.net';
-// Convite do Tailscale (opcional): login.tailscale.com/admin/machines → servidor → "..." → Share… → copiar link.
-// Vazio = o QR de ajuda leva para baixar o Tailscale e você libera o acesso da pessoa no painel.
-const CONVITE_TAILSCALE = '';
+if (Object.values(RESPONSAVEL).some(v => String(v).startsWith('[PENDENTE')))
+  console.warn('ClimaLab: dados do responsável (LGPD) ainda pendentes em app.js → RESPONSAVEL.');
+// Endereço e convite do Tailscale NÃO ficam mais no código (não vão para o GitHub).
+// Eles ficam no arquivo .env do servidor (ENDERECO_TAILSCALE / CONVITE_TAILSCALE),
+// e o servidor os entrega em GET /config.js como window.CLIMALAB_CONFIG.
+// Sem o config.js (modo demonstração, offline, servidor antigo) os dois ficam vazios e o app funciona igual.
+//  - ENDERECO_TAILSCALE: endereço do ClimaLab no Tailscale (no servidor: tailscale serve status). Vazio = só o endereço aberto.
+//  - CONVITE_TAILSCALE: convite opcional (login.tailscale.com/admin/machines → servidor → "..." → Share…).
+//    Vazio = o QR de ajuda leva para baixar o Tailscale e você libera o acesso da pessoa no painel.
+const CFG = (typeof window.CLIMALAB_CONFIG === 'object' && window.CLIMALAB_CONFIG) || {};
+const ENDERECO_TAILSCALE = typeof CFG.enderecoTailscale === 'string' ? CFG.enderecoTailscale.trim() : '';
+const CONVITE_TAILSCALE = typeof CFG.conviteTailscale === 'string' ? CFG.conviteTailscale.trim() : '';
 
 let DEMO = false, config = null, periodo = 'dia', ultimoTs = 0, alertaLocal = {};
 const $ = id => document.getElementById(id);
@@ -78,7 +88,20 @@ const postJSON = (caminho, corpo, extra) => api(caminho, { method: 'POST', heade
 // ---------- Login e aceite dos termos ----------
 let timerAtual = null;
 function pararAtualizacao() { clearInterval(timerAtual); timerAtual = null; }
+// Apaga da página os dados da sessão anterior (lista de usuários, e-mail, alertas...),
+// para que outra pessoa que entre no mesmo aparelho não veja nada do usuário anterior.
+function limparSessao() {
+  $('cardAdmin').hidden = true;
+  $('listaUsuarios').replaceChildren();
+  $('iEmail').textContent = '--';
+  $('iUsuario').textContent = '--';
+  ['nuUsuario', 'nuEmail', 'nuSenha', 'senhaAtual', 'senhaNova', 'senhaExcluir', 'aTopico'].forEach(id => { if ($(id)) $(id).value = ''; });
+  $('listaAlertas').innerHTML = '<div class="vazio">Nenhum alerta ainda</div>';
+  ['gTemp', 'gUmid', 'miniGraf'].forEach(id => { const c = $(id); c._dados = c._redesenhar = null; c._sel = null; c.getContext('2d').clearRect(0, 0, c.width, c.height); });
+  alertaLocal = {}; config = null; ultimoTs = 0; pedidoGraficos++;
+}
 function mostrarLogin() {
+  limparSessao();
   $('telaAceite').classList.remove('show');
   telaSenha('login');
   $('login').classList.add('show'); pararAtualizacao();
@@ -122,6 +145,7 @@ $('formRedefinir').onsubmit = async e => {
 // ---------- Conta e painel do administrador ----------
 async function carregarConta() {
   if (DEMO) return;
+  $('cardAdmin').hidden = true; // só aparece de novo se o servidor confirmar que é admin
   try {
     const eu = await api('/api/eu');
     $('iEmail').textContent = eu.email || 'não cadastrado';
@@ -359,12 +383,12 @@ function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add
 function saudacao() { const h = new Date().getHours(); $('saud').textContent = h < 12 ? 'Bom dia!' : h < 18 ? 'Boa tarde!' : 'Boa noite!'; }
 
 // ---------- Gráfico (canvas, sem bibliotecas) ----------
-function grafico(canvas, dados, chave, cor, unidade, compacto) {
+function grafico(canvas, dados, chave, cor, unidade, compacto, per = periodo) {
   const dpr = window.devicePixelRatio || 1, W = canvas.clientWidth, H = canvas.clientHeight;
   if (!W || !H) return;
   canvas.width = W * dpr; canvas.height = H * dpr;
   const c = canvas.getContext('2d'); c.scale(dpr, dpr); c.clearRect(0, 0, W, H);
-  canvas._redesenhar = () => grafico(canvas, dados, chave, cor, unidade, compacto);
+  canvas._redesenhar = () => grafico(canvas, dados, chave, cor, unidade, compacto, per);
   if (!dados.length) { c.fillStyle = '#8E9AB0'; c.font = '13px "Plus Jakarta Sans", sans-serif'; c.textAlign = 'center'; c.fillText('Sem dados neste período', W / 2, H / 2); return; }
   const pad = compacto ? { l: 6, r: 6, t: 10, b: 18 } : { l: 34, r: 10, t: 12, b: 24 };
   const vals = dados.map(d => d[chave]);
@@ -377,8 +401,8 @@ function grafico(canvas, dados, chave, cor, unidade, compacto) {
   c.textAlign = 'center'; const nRot = compacto ? 4 : 5;
   for (let k = 0; k < nRot; k++) {
     const i = Math.round(k * (dados.length - 1) / (nRot - 1)); const d = new Date(dados[i].ts);
-    const txt = periodo === 'mes' && !compacto ? d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })
-              : periodo === 'semana' && !compacto ? d.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '') : fmtHora(dados[i].ts);
+    const txt = per === 'mes' && !compacto ? d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })
+              : per === 'semana' && !compacto ? d.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '') : fmtHora(dados[i].ts);
     c.fillText(txt, Math.min(Math.max(x(i), pad.l + 14), W - pad.r - 14), H - 5);
   }
   // área
@@ -394,7 +418,7 @@ function grafico(canvas, dados, chave, cor, unidade, compacto) {
     const i = canvas._sel, d = dados[i], xx = x(i), yy = y(d[chave]);
     c.strokeStyle = '#C9D2E3'; c.setLineDash([4, 4]); c.beginPath(); c.moveTo(xx, pad.t); c.lineTo(xx, H - pad.b); c.stroke(); c.setLineDash([]);
     c.fillStyle = '#fff'; c.strokeStyle = cor; c.lineWidth = 3; c.beginPath(); c.arc(xx, yy, 5, 0, 7); c.fill(); c.stroke();
-    const quando = periodo === 'dia' ? fmtHora(d.ts) : new Date(d.ts).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: periodo === 'semana' ? '2-digit' : undefined, minute: periodo === 'semana' ? '2-digit' : undefined });
+    const quando = per === 'dia' ? fmtHora(d.ts) : new Date(d.ts).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: per === 'semana' ? '2-digit' : undefined, minute: per === 'semana' ? '2-digit' : undefined });
     const txt = `${d[chave].toFixed(1)}${unidade} · ${quando}`; c.font = 'bold 11.5px "Plus Jakarta Sans", sans-serif';
     const tw = c.measureText(txt).width + 16, tx = Math.min(Math.max(xx - tw / 2, 2), W - tw - 2);
     c.fillStyle = '#0B2550'; c.beginPath(); c.roundRect(tx, 0, tw, 22, 8); c.fill(); c.fillStyle = '#fff'; c.textAlign = 'left'; c.fillText(txt, tx + 8, 15);
@@ -449,17 +473,26 @@ async function atualizarAtual() {
 }
 async function carregarMini() {
   try {
-    const d = await api('/api/historico?periodo=dia'); const p = periodo; periodo = 'dia';
-    grafico($('miniGraf'), d, 't', '#F0802A', '°C', true); periodo = p;
+    const d = await api('/api/historico?periodo=dia');
+    grafico($('miniGraf'), d, 't', '#F0802A', '°C', true, 'dia');
   } catch {}
 }
 
 // ---------- Gráficos ----------
+// Cada pedido ganha um número: se o usuário trocar de aba antes da resposta chegar,
+// a resposta antiga é descartada (não sobrescreve o período escolhido depois).
+let pedidoGraficos = 0;
 async function carregarGraficos() {
+  const p = periodo, meu = ++pedidoGraficos;
   let d;
-  try { d = await api('/api/historico?periodo=' + periodo); } catch { return; }
+  try { d = await api('/api/historico?periodo=' + p); }
+  catch (e) {
+    if (meu === pedidoGraficos && e.message !== 'login') toast(e.message + ' — os gráficos podem estar desatualizados');
+    return;
+  }
+  if (meu !== pedidoGraficos || p !== periodo) return; // resposta de um período que não está mais na tela
   $('gTemp')._sel = $('gUmid')._sel = null;
-  grafico($('gTemp'), d, 't', '#F0802A', '°C'); grafico($('gUmid'), d, 'u', '#2B8BE6', '%');
+  grafico($('gTemp'), d, 't', '#F0802A', '°C', false, p); grafico($('gUmid'), d, 'u', '#2B8BE6', '%', false, p);
   const est = (k, f = 1) => { if (!d.length) return ['--', '--', '--']; const v = d.map(x => x[k]);
     return [Math.min(...v), v.reduce((a, b) => a + b, 0) / v.length, Math.max(...v)].map(n => n.toFixed(f)); };
   const tmin = d.length ? Math.min(...d.map(x => x.tMin ?? x.t)).toFixed(1) : '--';
@@ -489,7 +522,14 @@ function preencherAlertas(lista) {
   }));
 }
 async function salvarAlertas() {
-  const alertas = { ativo: $('aAtivo').checked, tempMax: +$('aTmax').value, tempMin: +$('aTmin').value, umidMin: +$('aUmin').value, umidMax: +$('aUmax').value, ntfyTopico: $('aTopico').value.trim() };
+  // Campo vazio NÃO pode virar 0 (com o + unário, '' vira 0 e o alerta dispararia o tempo todo)
+  const num = id => { const v = $(id).value.trim(); return v === '' ? NaN : Number(v.replace(',', '.')); };
+  const alertas = { ativo: $('aAtivo').checked, tempMax: num('aTmax'), tempMin: num('aTmin'), umidMin: num('aUmin'), umidMax: num('aUmax'), ntfyTopico: $('aTopico').value.trim() };
+  if (![alertas.tempMax, alertas.tempMin, alertas.umidMin, alertas.umidMax].every(Number.isFinite)) { toast('Preencha todos os limites com números'); return false; }
+  if (alertas.tempMin < -40 || alertas.tempMax > 80) { toast('Temperatura: use valores entre -40 e 80 °C'); return false; }
+  if (alertas.umidMin < 0 || alertas.umidMax > 100) { toast('Umidade: use valores entre 0 e 100%'); return false; }
+  if (alertas.tempMin >= alertas.tempMax) { toast('"Temperatura abaixo de" precisa ser menor que "Temperatura acima de"'); return false; }
+  if (alertas.umidMin >= alertas.umidMax) { toast('"Umidade abaixo de" precisa ser menor que "Umidade acima de"'); return false; }
   try { config = await postJSON('/api/config', { alertas }); alertaLocal = {}; toast('Alertas salvos ✔'); atualizarAtual(); return true; }
   catch (e) { if (e.message !== 'login') toast(e.message); return false; }
 }
